@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Eye, EyeOff, TrendingDown, ArrowUpRight, Plus, Sparkles, Shield } from 'lucide-react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { Eye, EyeOff, TrendingDown, ArrowUpRight, Plus, Sparkles, Shield, FileDown } from 'lucide-react-native';
 import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { formatINR } from '../utils/currency';
+import { exportMonthlyStatementAsPDF } from '../utils/pdfExport';
 
 interface NetWorthCardProps {
   totalBalance: number;
@@ -18,6 +19,16 @@ export const NetWorthCard: React.FC<NetWorthCardProps> = ({
   onQuickAction,
 }) => {
   const [showBalance, setShowBalance] = useState<boolean>(true);
+  const [isExportingPDF, setIsExportingPDF] = useState<boolean>(false);
+
+  const handleExportPDF = async () => {
+    setIsExportingPDF(true);
+    try {
+      await exportMonthlyStatementAsPDF();
+    } finally {
+      setIsExportingPDF(false);
+    }
+  };
 
   return (
     <View style={styles.cardWrapper}>
@@ -102,6 +113,24 @@ export const NetWorthCard: React.FC<NetWorthCardProps> = ({
           <Text style={styles.secondaryActionText}>September Budget</Text>
         </TouchableOpacity>
       </View>
+
+      {/* PDF Export Row */}
+      <TouchableOpacity
+        style={styles.pdfExportButton}
+        activeOpacity={0.8}
+        onPress={handleExportPDF}
+        disabled={isExportingPDF}
+        id="btn-download-monthly-pdf"
+      >
+        {isExportingPDF ? (
+          <ActivityIndicator size="small" color={Colors.primaryNavy} />
+        ) : (
+          <>
+            <FileDown size={16} color={Colors.primaryNavy} />
+            <Text style={styles.pdfExportText}>Download Monthly Statement (PDF)</Text>
+          </>
+        )}
+      </TouchableOpacity>
     </View>
   );
 };
@@ -252,5 +281,25 @@ const styles = StyleSheet.create({
     color: Colors.crispWhite,
     fontSize: Typography.sm,
     fontWeight: '600',
+  },
+  pdfExportButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.emeraldGreen,
+    paddingVertical: 11,
+    borderRadius: BorderRadius.lg,
+    gap: 8,
+    marginTop: Spacing.sm,
+    shadowColor: '#10b981',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  pdfExportText: {
+    color: Colors.primaryNavy,
+    fontSize: Typography.sm,
+    fontWeight: '700',
   },
 });

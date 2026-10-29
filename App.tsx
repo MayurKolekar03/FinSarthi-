@@ -6,6 +6,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { seedDatabase } from './src/database/seeder';
 import { loadModel } from './src/utils/mlService';
+import { requestSMSPermissions } from './src/utils/smsPermissions';
 import { Colors, Typography, BorderRadius } from './src/utils/theme';
 import { ShieldCheck, Sparkles } from 'lucide-react-native';
 
@@ -29,6 +30,13 @@ export default function App() {
 
     prepareApp();
   }, []);
+
+  useEffect(() => {
+    if (isReady) {
+      // Request Android SMS permissions on first launch for automatic offline expense tracking
+      requestSMSPermissions();
+    }
+  }, [isReady]);
 
   if (!isReady) {
     return (

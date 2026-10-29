@@ -163,6 +163,24 @@ export const ChatScreen: React.FC = () => {
     const sourceCode = LOCALE_MAP[language].code;
     const isQuestion = isQuestionOrQuery(userText);
 
+    // Auto-detect regional language from text script if Devanagari is present
+    const hasDevanagari = /[\u0900-\u097F]/.test(userText);
+    let targetLangCode = sourceCode;
+
+    if (hasDevanagari) {
+      // Check for Hindi vs Marathi vocabulary indicators
+      const hindiIndicators = /(?:^|\s)(?:की|का|के|है|हूँ|था|थी|थीं|कितना|कितने|खर्च किया|खर्च किए|पैसे|इस|महीने|हुआ)(?:\s|[?!.,]|$)/i;
+      const marathiIndicators = /(?:^|\s)(?:आहे|आहेत|नाही|झाला|झाले|किती|शिल्लक|महिन्यातील|खाते|रुपये|खर्च केले|या|माझा|माझे)(?:\s|[?!.,]|$)/i;
+
+      if (hindiIndicators.test(userText) && !marathiIndicators.test(userText)) {
+        targetLangCode = 'hi';
+      } else if (marathiIndicators.test(userText) && !hindiIndicators.test(userText)) {
+        targetLangCode = 'mr';
+      } else {
+        targetLangCode = (sourceCode === 'mr' || sourceCode === 'hi') ? sourceCode : 'mr';
+      }
+    }
+
     let loggedMerchant: string | undefined;
     let loggedCategory: TransactionCategory | undefined;
     let loggedAmount: number | undefined;
@@ -235,7 +253,7 @@ export const ChatScreen: React.FC = () => {
       // ── STEP 1: Translate user input to English ──
       // (If already English, translateText returns text as-is)
       setPipelineStatus(t('translatingToEnglish'));
-      const englishInput = await translateText(userText.trim(), sourceCode, 'en');
+      const englishInput = await translateText(userText.trim(), targetLangCode, 'en');
 
       // ── STEP 2: Send English query to Groq LLM for financial reasoning ──
       setPipelineStatus(t('analyzingFinances'));
@@ -244,7 +262,7 @@ export const ChatScreen: React.FC = () => {
       // ── STEP 3: Translate English response back to user's language ──
       // (If user is in English mode, this is a no-op passthrough)
       setPipelineStatus(t('translatingBack'));
-      let finalReply = await translateText(englishResponse, 'en', sourceCode);
+      let finalReply = await translateText(englishResponse, 'en', targetLangCode);
 
       // If an explicit expense was recorded, prepend localized confirmation badge
       if (loggedMerchant && loggedAmount) {

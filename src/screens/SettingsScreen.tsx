@@ -23,9 +23,10 @@ import {
   Sliders,
   Lock,
   ExternalLink,
-  ChevronRight,
   Database,
+  FileDown,
 } from 'lucide-react-native';
+import { exportMonthlyStatementAsPDF } from '../utils/pdfExport';
 
 export const SettingsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -47,6 +48,9 @@ export const SettingsScreen: React.FC = () => {
   // Security Toggles
   const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [privacyGuardrails, setPrivacyGuardrails] = useState(true);
+
+  // PDF Export state
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
 
   const handleGoogleConnectToggle = () => {
     if (isGoogleConnected) {
@@ -83,6 +87,15 @@ export const SettingsScreen: React.FC = () => {
         'Your zero-cloud SQLite ledger was client-side encrypted and synced to your private Google Drive AppData folder.'
       );
     }, 1200);
+  };
+
+  const handleExportPDF = async () => {
+    setIsExportingPDF(true);
+    try {
+      await exportMonthlyStatementAsPDF();
+    } finally {
+      setIsExportingPDF(false);
+    }
   };
 
   const handleTestGroqKey = () => {
@@ -174,7 +187,7 @@ export const SettingsScreen: React.FC = () => {
               <CloudUpload size={18} color={Colors.blueAccent} />
             </View>
             <View style={styles.headerTextGroup}>
-              <Text style={styles.cardTitle}>Decentralized Google Drive Backup</Text>
+              <Text style={styles.cardTitle}>Secure Data Backup (Google Drive)</Text>
               <Text style={styles.cardDesc}>
                 Client-side encrypted ledger stored strictly in your own Drive
               </Text>
@@ -197,13 +210,46 @@ export const SettingsScreen: React.FC = () => {
             ) : (
               <>
                 <RefreshCw size={15} color={Colors.primaryNavy} />
-                <Text style={styles.backupButtonText}>Backup SQLite DB Now</Text>
+                <Text style={styles.backupButtonText}>Backup Data Now</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
 
-        {/* 3. BYOK (Bring Your Own Key) Section */}
+        {/* 3. Monthly Account Statement PDF Export */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <View style={[styles.iconCircle, { backgroundColor: Colors.emeraldLight }]}>
+              <FileDown size={18} color={Colors.emeraldGreen} />
+            </View>
+            <View style={styles.headerTextGroup}>
+              <Text style={styles.cardTitle}>Monthly Account Statement</Text>
+              <Text style={styles.cardDesc}>
+                Export and share an encrypted PDF statement for this month
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            style={styles.backupButton}
+            onPress={handleExportPDF}
+            disabled={isExportingPDF}
+            activeOpacity={0.8}
+            id="btn-settings-export-pdf"
+          >
+            {isExportingPDF ? (
+              <ActivityIndicator size="small" color={Colors.primaryNavy} />
+            ) : (
+              <>
+                <FileDown size={15} color={Colors.primaryNavy} />
+                <Text style={styles.backupButtonText}>Export Statement as PDF</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* 3. BYOK — Developer only (hidden in production) */}
+        {__DEV__ && (
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <View style={[styles.iconCircle, { backgroundColor: Colors.amberLight }]}>
@@ -261,6 +307,7 @@ export const SettingsScreen: React.FC = () => {
             )}
           </View>
         </View>
+        )}
 
         {/* 4. Security & Guardrails */}
         <View style={styles.card}>
@@ -283,7 +330,7 @@ export const SettingsScreen: React.FC = () => {
 
           <View style={styles.switchRow}>
             <View style={styles.switchTextGroup}>
-              <Text style={styles.switchLabel}>RBI Data Guardrails</Text>
+              <Text style={styles.switchLabel}>Bank-Level Privacy (100% Offline)</Text>
               <Text style={styles.switchSub}>Strict compliance with local financial storage norms</Text>
             </View>
             <Switch
@@ -295,7 +342,8 @@ export const SettingsScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* 5. Database Maintenance */}
+        {/* 5. Database Maintenance — Developer only */}
+        {__DEV__ && (
         <View style={styles.card}>
           <Text style={styles.sectionHeading}>Developer & Database Tools</Text>
           <TouchableOpacity
@@ -307,6 +355,7 @@ export const SettingsScreen: React.FC = () => {
             <Text style={styles.resetBtnText}>Reseed 15 Realistic Transactions</Text>
           </TouchableOpacity>
         </View>
+        )}
 
         {/* Footer */}
         <View style={styles.footer}>
