@@ -17,7 +17,7 @@
 
 import '../utils/nativeShims';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Platform, NativeModules } from 'react-native';
+import { Platform, NativeModules, PermissionsAndroid } from 'react-native';
 import Voice, {
   SpeechResultsEvent,
   SpeechErrorEvent,
@@ -188,6 +188,25 @@ export const useVoiceRecognition = ({
       // Engine 2: Native Voice Module (Android / iOS native build)
       if (isNativeVoiceAvailable && Voice && typeof Voice.start === 'function') {
         try {
+          if (Platform.OS === 'android') {
+            const hasMic = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+            if (!hasMic) {
+              const granted = await PermissionsAndroid.request(
+                PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+                {
+                  title: 'Microphone Permission Needed',
+                  message: 'FinSarathi needs microphone access to transcribe your spoken financial queries.',
+                  buttonPositive: 'Allow',
+                  buttonNegative: 'Not Now',
+                }
+              );
+              if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+                setError('Microphone permission denied');
+                return;
+              }
+            }
+          }
+
           await Voice.start(targetLocale);
           setIsListening(true);
           setEngine('native_voice');

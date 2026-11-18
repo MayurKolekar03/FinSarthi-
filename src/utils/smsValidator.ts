@@ -69,7 +69,13 @@ const MOBILE_NUMBER_REGEX = /^(\+91|0091|91)?[6-9]\d{9}$/;
  *             │         └─ 6-char alphanumeric brand header
  *             └─ 2-letter operator/circle code
  */
-const TRAI_DLT_HEADER_REGEX = /^[A-Z]{2}-[A-Z0-9]{6}(-[TSPG])?$/;
+// Accepts:
+// 1. Classic & 2025 TRAI DLT: XX-XXXXXX or XX-XXXXXX-[TSPG] (e.g. AD-HDFCBK, VM-ICICIB-T)
+// 2. Direct brand headers: HDFCBK, SBIINB, ICICIB, AXISBK, PAYTMB, KOTAKB (3-9 alphanumeric)
+// 3. Operator concatenated without hyphen: ADHDFCBK, VMICICIB
+const TRAI_DLT_HEADER_REGEX = /^[A-Z]{2}-[A-Z0-9]{3,8}(-[TSPG])?$/;
+const DIRECT_BRAND_HEADER_REGEX = /^[A-Z0-9]{3,9}$/;
+const CONCAT_OPERATOR_BRAND_REGEX = /^[A-Z]{2}[A-Z0-9]{4,8}$/;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GATE 3A — Currency Keywords (at least ONE must be present)
@@ -204,25 +210,55 @@ export function validateBankingSMS(sender: string, body: string): SMSValidationR
     };
   }
 
-  // ── GATE 2: Validate TRAI DLT Sender ID header format ────────────────────
-  // Must match XX-XXXXXX or XX-XXXXXX-[TSPG] exactly.
-  if (!TRAI_DLT_HEADER_REGEX.test(normalizedSender)) {
+  // ── GATE 2: Validate Commercial / Banking Sender ID header ─────────────────
+  // Accepts standard TRAI DLT formats (XX-XXXXXX, XX-XXXXXX-[TSPG]) as well as
+  // direct registered brand codes (HDFCBK, SBIINB, ICICIB, AXISBK, etc.)
+  const isTraiFormatted = TRAI_DLT_HEADER_REGEX.test(normalizedSender);
+  const isDirectBrand = DIRECT_BRAND_HEADER_REGEX.test(normalizedSender);
+  const isConcatBrand = CONCAT_OPERATOR_BRAND_REGEX.test(normalizedSender);
+
+  // Check if sender matches any known bank brand code directly
+  let detectedBrand: string | null = null;
+  let detectedCategory: 'T' | 'S' | 'P' | 'G' | null = null;
+
+  if (isTraiFormatted) {
+    const parts = normalizedSender.split('-');
+    detectedBrand = parts[1] ?? null;
+    detectedCategory = (parts[2] as 'T' | 'S' | 'P' | 'G') ?? null;
+  } else if (isDirectBrand) {
+    detectedBrand = normalizedSender;
+  } else if (isConcatBrand) {
+    // e.g. ADHDFCBK -> brand is HDFCBK
+    detectedBrand = normalizedSender.substring(2);
+  }
+
+  // Check against known financial senders
+  let isKnownFinancialSender = false;
+  if (detectedBrand && KNOWN_FINANCIAL_SENDERS.has(detectedBrand)) {
+    isKnownFinancialSender = true;
+  } else {
+    for (const bank of KNOWN_FINANCIAL_SENDERS) {
+      if (normalizedSender.includes(bank)) {
+        isKnownFinancialSender = true;
+        detectedBrand = bank;
+        break;
+      }
+    }
+  }
+
+  if (!isTraiFormatted && !isDirectBrand && !isConcatBrand && !isKnownFinancialSender) {
     return {
       isValid: false,
       rejectedAt: 'GATE_2_INVALID_HEADER',
-      reason: `Sender "${sender}" does not conform to TRAI DLT header format (XX-XXXXXX or XX-XXXXXX-[T/S/P/G]).`,
+      reason: `Sender "${sender}" is not a recognized commercial or banking header.`,
       isKnownFinancialSender: false,
       senderBrand: null,
       headerCategory: null,
     };
   }
 
-  // Parse the brand code (position 3–8) and category suffix if present
-  const parts = normalizedSender.split('-');
-  // parts[0] = operator code (e.g., "AD"), parts[1] = brand (e.g., "HDFCBK"), parts[2]? = category
-  const senderBrand = parts[1] ?? null;
-  const headerCategory = (parts[2] as 'T' | 'S' | 'P' | 'G') ?? null;
-  const isKnownFinancialSender = senderBrand ? KNOWN_FINANCIAL_SENDERS.has(senderBrand) : false;
+  const senderBrand = detectedBrand;
+  const headerCategory = detectedCategory;
 
   // ── GATE 3: Financial keyword validation in body ──────────────────────────
   // Even a valid DLT header can send OTPs, promotional deals, or service

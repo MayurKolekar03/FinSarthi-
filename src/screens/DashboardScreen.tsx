@@ -23,6 +23,7 @@ import { Account, Transaction, SupportedLanguage, TransactionCategory } from '..
 import { predictCategory, mapModelLabelToCategory } from '../utils/mlService';
 import { parseAndProcessSMS } from '../utils/smsParser';
 import { syncBankSMSInbox, resetSMSSyncTimestamp } from '../utils/smsInboxSync';
+import { requestSMSPermissions } from '../utils/smsPermissions';
 import { useLanguage } from '../context/LanguageContext';
 import { Plus, X, ArrowUpDown, ChevronRight, Check, Sparkles, Inbox } from 'lucide-react-native';
 
@@ -78,36 +79,65 @@ export const DashboardScreen: React.FC = () => {
    * runs each message through TRAI validator → ONNX → SQLite pipeline.
    * No RECEIVE_SMS permission needed; uses READ_SMS only.
    */
-  const runSMSInboxSync = useCallback(async () => {
-    if (smsSyncing) return;
-    setSmsSyncing(true);
-    try {
-      const { syncBankSMSInbox } = await import('../utils/smsInboxSync');
-      const result = await syncBankSMSInbox(selectedAccountId);
+  const runSMSInboxSync = useCallback(
+    async (isManual: boolean = false) => {
+      if (smsSyncing) return;
+      setSmsSyncing(true);
+      try {
+        let result = await syncBankSMSInbox(selectedAccountId);
 
-      if (result.saved > 0) {
-        setLastSyncResult({ saved: result.saved, ts: new Date() });
-        // Reload data to reflect new transactions
-        await loadData();
-        Alert.alert(
-          '📩 Transactions Auto-Detected!',
-          `${result.saved} new bank transaction${result.saved > 1 ? 's' : ''} found in your SMS inbox and saved to your offline ledger:\n\n` +
-            result.savedMerchants.map((m) => `• ${m}`).join('\n'),
-          [{ text: 'View All', style: 'default' }]
-        );
-      } else if (result.error) {
-        console.warn('[Dashboard] SMS sync error:', result.error);
-      } else {
-        console.log(
-          `[Dashboard] SMS sync: ${result.found} messages scanned, ${result.skipped} skipped, 0 new transactions.`
-        );
+        // If permission wasn't granted yet and user triggered it manually, prompt now
+        if (result.error === 'PERMISSION_NOT_GRANTED') {
+          const granted = await requestSMSPermissions(true);
+          if (granted) {
+            result = await syncBankSMSInbox(selectedAccountId);
+          } else {
+            if (isManual) {
+              Alert.alert(
+                'Permission Required',
+                'SMS read access is needed to scan your banking transactions. Please enable SMS permissions in your device settings.'
+              );
+            }
+            return;
+          }
+        }
+
+        if (result.saved > 0) {
+          setLastSyncResult({ saved: result.saved, ts: new Date() });
+          await loadData();
+          Alert.alert(
+            '📩 Transactions Auto-Detected!',
+            `${result.saved} new bank transaction${result.saved > 1 ? 's' : ''} found in your SMS inbox and saved to your offline ledger:\n\n` +
+              result.savedMerchants.map((m) => `• ${m}`).join('\n'),
+            [{ text: 'View All', style: 'default' }]
+          );
+        } else if (result.error) {
+          console.warn('[Dashboard] SMS sync error:', result.error);
+          if (isManual) {
+            Alert.alert('Sync Status', `Could not complete SMS sync: ${result.error}`);
+          }
+        } else {
+          console.log(
+            `[Dashboard] SMS sync: ${result.found} messages scanned, ${result.skipped} skipped, 0 new transactions.`
+          );
+          if (isManual) {
+            Alert.alert(
+              'Inbox Up to Date',
+              `Scanned your recent SMS inbox. No new bank transactions found since last sync.`
+            );
+          }
+        }
+      } catch (err) {
+        console.warn('[Dashboard] SMS sync failed:', err);
+        if (isManual) {
+          Alert.alert('Sync Error', 'An unexpected error occurred while reading the SMS inbox.');
+        }
+      } finally {
+        setSmsSyncing(false);
       }
-    } catch (err) {
-      console.warn('[Dashboard] SMS sync failed:', err);
-    } finally {
-      setSmsSyncing(false);
-    }
-  }, [smsSyncing, selectedAccountId, loadData]);
+    },
+    [smsSyncing, selectedAccountId, loadData]
+  );
 
   useEffect(() => {
     // On mount: load SQLite data first, then run silent SMS inbox sync
@@ -274,7 +304,7 @@ export const DashboardScreen: React.FC = () => {
               ]}
               onPress={() => {
                 onRefresh();
-                runSMSInboxSync();
+                runSMSInboxSync(true);
               }}
             >
               <ArrowUpDown size={12} color={smsSyncing ? theme.primary : theme.primary} />

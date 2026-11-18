@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,12 +11,16 @@ import {
   ActivityIndicator,
   Share,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { useLanguage } from '../context/LanguageContext';
 import { SupportedLanguage } from '../types';
 import { resetDatabase } from '../database/seeder';
 import { exportMonthlyStatementAsPDF } from '../utils/pdfExport';
+import { STORAGE_KEY_GROQ_API_KEY } from '../utils/chatService';
+import { syncBankSMSInbox, resetSMSSyncTimestamp } from '../utils/smsInboxSync';
+import { requestSMSPermissions } from '../utils/smsPermissions';
 import {
   ShieldCheck,
   CloudUpload,
@@ -38,6 +42,7 @@ import {
   Crown,
   Moon,
   Sun,
+  Inbox,
 } from 'lucide-react-native';
 
 export const SettingsScreen: React.FC = () => {
@@ -55,10 +60,79 @@ export const SettingsScreen: React.FC = () => {
   const [isBackingUp, setIsBackingUp] = useState(false);
 
   // Groq API Key state
-  const [groqApiKey, setGroqApiKey] = useState('gsk_live_fin_••••••••••••••98a2');
+  const [groqApiKey, setGroqApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [isTestingKey, setIsTestingKey] = useState(false);
-  const [keyStatus, setKeyStatus] = useState<'idle' | 'valid' | 'invalid'>('valid');
+  const [keyStatus, setKeyStatus] = useState<'idle' | 'valid' | 'invalid'>('idle');
+
+  // Past SMS sync state
+  const [isSyncingPastSms, setIsSyncingPastSms] = useState(false);
+
+  useEffect(() => {
+    async function loadStoredKey() {
+      try {
+        const saved = await AsyncStorage.getItem(STORAGE_KEY_GROQ_API_KEY);
+        if (saved && saved.trim()) {
+          setGroqApiKey(saved.trim());
+          setKeyStatus('valid');
+        } else if (process.env.EXPO_PUBLIC_GROQ_API_KEY) {
+          setGroqApiKey(process.env.EXPO_PUBLIC_GROQ_API_KEY);
+          setKeyStatus('valid');
+        }
+      } catch (err) {
+        console.warn('Error loading Groq API key:', err);
+      }
+    }
+    loadStoredKey();
+  }, []);
+
+  const handleSaveGroqKey = async () => {
+    const trimmed = groqApiKey.trim();
+    if (!trimmed) {
+      Alert.alert('Empty Key', 'Please enter a valid Groq API key.');
+      return;
+    }
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY_GROQ_API_KEY, trimmed);
+      setKeyStatus('valid');
+      Alert.alert('Key Saved! ⚡', 'Custom Groq API key is now active and stored securely on your device.');
+    } catch (e) {
+      Alert.alert('Error', 'Failed to save API key to local storage.');
+    }
+  };
+
+  const handleSyncPastSms = async () => {
+    setIsSyncingPastSms(true);
+    try {
+      const granted = await requestSMSPermissions(true);
+      if (!granted) {
+        Alert.alert('Permission Denied', 'SMS read permission is required to import bank transactions.');
+        return;
+      }
+
+      // Reset to 30 days ago to scan all recent transactions
+      await resetSMSSyncTimestamp(30);
+      const res = await syncBankSMSInbox('acc_hdfc');
+
+      if (res.saved > 0) {
+        Alert.alert(
+          '🎉 Historical SMS Imported!',
+          `Found and parsed ${res.saved} bank transactions from the last 30 days:\n\n` +
+            res.savedMerchants.slice(0, 8).map((m) => `• ${m}`).join('\n') +
+            (res.savedMerchants.length > 8 ? `\n...and ${res.savedMerchants.length - 8} more` : '')
+        );
+      } else {
+        Alert.alert(
+          'SMS Scan Completed',
+          `Scanned ${res.found} messages. No new bank debit/credit transactions found in the past 30 days.`
+        );
+      }
+    } catch (err: any) {
+      Alert.alert('Sync Error', err?.message || 'Could not complete historical SMS scan.');
+    } finally {
+      setIsSyncingPastSms(false);
+    }
+  };
 
   // Security Toggles
   const [biometricEnabled, setBiometricEnabled] = useState(true);
@@ -388,6 +462,31 @@ export const SettingsScreen: React.FC = () => {
 
           <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
 
+          {/* Scan Past SMS (Last 30 Days) */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={handleSyncPastSms}
+            disabled={isSyncingPastSms}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
+                <Inbox size={18} color={theme.primary} />
+              </View>
+              <View>
+                <Text style={[styles.menuItemTitle, { color: theme.text }]}>Scan Past SMS (30 Days)</Text>
+                <Text style={[styles.menuItemSub, { color: theme.textSecondary }]}>Import historical bank transactions</Text>
+              </View>
+            </View>
+            {isSyncingPastSms ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <ChevronRight size={16} color={theme.textSecondary} />
+            )}
+          </TouchableOpacity>
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
           {/* AI Settings (BYOK) */}
           <TouchableOpacity
             activeOpacity={0.7}
@@ -417,7 +516,7 @@ export const SettingsScreen: React.FC = () => {
                 secureTextEntry={!showKey}
               />
               <TouchableOpacity
-                onPress={() => Alert.alert('Key Saved', 'Custom Groq API key active.')}
+                onPress={handleSaveGroqKey}
                 style={[styles.saveKeyBtn, { backgroundColor: theme.primary }]}
               >
                 <Text style={styles.saveKeyBtnText}>Save API Key</Text>

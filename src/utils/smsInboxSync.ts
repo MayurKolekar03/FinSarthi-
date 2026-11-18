@@ -8,29 +8,20 @@
  *    automatic bank transaction detection.
  *
  *  How It Works:
- *    1. On every app launch / pull-to-refresh, read SMS inbox via
- *       Android ContentProvider (content://sms/inbox) using NativeModules.
- *    2. Only process messages received AFTER the last sync timestamp
+ *    1. On app launch / pull-to-refresh / Sync button tap, queries Android SMS
+ *       inbox (content://sms/inbox) via native module (expo-sms-reader).
+ *    2. Only processes messages received AFTER the last sync timestamp
  *       (stored in AsyncStorage as @finsarathi_last_sms_sync).
  *    3. Each message passes through the 3-gate TRAI DLT validator.
- *    4. Valid bank SMS flows through the existing parsing & ONNX pipeline.
+ *    4. Valid bank SMS flows through the regex extraction & SetFit ONNX pipeline.
  *    5. Results are persisted to local SQLite — zero cloud upload.
- *
- *  Why NOT RECEIVE_SMS:
- *    RECEIVE_SMS triggers Google Play Protect's Enhanced Fraud Protection
- *    on sideloaded APKs, silently quarantining bank SMS shortcodes.
- *    READ_SMS + App-Open Sync avoids this completely.
  * ============================================================================
  */
 
-import {
-  NativeModules,
-  NativeEventEmitter,
-  Platform,
-  PermissionsAndroid,
-} from 'react-native';
+import { Platform, PermissionsAndroid } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parseAndProcessSMS } from './smsParser';
+import { getSmsList, RawSmsItem } from '../../modules/expo-sms-reader';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STORAGE KEY — last sync timestamp (ms since epoch)
@@ -54,125 +45,39 @@ export interface SMSSyncResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RAW SMS MESSAGE TYPE (from Android ContentProvider)
-// ─────────────────────────────────────────────────────────────────────────────
-interface RawSmsMessage {
-  _id: string;
-  address: string;   // Sender ID (e.g. "AD-HDFCBK-T")
-  body: string;      // SMS body text
-  date: string;      // Timestamp in milliseconds (as string)
-  date_sent: string;
-  read: string;      // "0" = unread, "1" = read
-  type: string;      // "1" = inbox
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ANDROID SMS READER — wraps the native ContentResolver
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Reads SMS messages from Android's inbox ContentProvider.
- * Uses React Native's NativeModules bridge to call Java's ContentResolver.
- * Falls back gracefully if native module is unavailable.
- *
- * @param minDate - Only return SMS received after this timestamp (ms)
- * @returns Array of raw SMS message objects
- */
-async function readSMSInbox(minDate: number): Promise<RawSmsMessage[]> {
-  if (Platform.OS !== 'android') {
-    return [];
-  }
-
-  // Check READ_SMS permission before attempting inbox access
-  const hasPermission = await PermissionsAndroid.check(
-    PermissionsAndroid.PERMISSIONS.READ_SMS
-  );
-
-  if (!hasPermission) {
-    console.log('[smsInboxSync] READ_SMS permission not granted. Skipping sync.');
-    return [];
-  }
-
-  return new Promise((resolve) => {
-    try {
-      // react-native-get-sms-android exposes SmsAndroid module
-      const SmsAndroid = NativeModules.SmsAndroid;
-
-      if (!SmsAndroid || typeof SmsAndroid.list !== 'function') {
-        console.warn(
-          '[smsInboxSync] SmsAndroid native module not available. ' +
-          'Ensure react-native-get-sms-android is linked and the APK is rebuilt.'
-        );
-        resolve([]);
-        return;
-      }
-
-      const filter = JSON.stringify({
-        box: 'inbox',
-        minDate: minDate,
-        maxDate: Date.now(),
-        indexFrom: 0,
-        maxCount: 100,
-      });
-
-      SmsAndroid.list(
-        filter,
-        (error: string) => {
-          console.warn('[smsInboxSync] Failed to read SMS inbox:', error);
-          resolve([]);
-        },
-        (_count: number, smsList: string) => {
-          try {
-            const messages: RawSmsMessage[] = JSON.parse(smsList);
-            resolve(Array.isArray(messages) ? messages : []);
-          } catch (parseErr) {
-            console.warn('[smsInboxSync] Failed to parse SMS list JSON:', parseErr);
-            resolve([]);
-          }
-        }
-      );
-    } catch (err) {
-      console.warn('[smsInboxSync] Unexpected error reading inbox:', err);
-      resolve([]);
-    }
-  });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // GET / SET last sync timestamp
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Returns the timestamp of the last successful SMS sync.
- * Defaults to 7 days ago on first run to catch recent transactions.
+ * Defaults to 14 days ago on first run to catch recent transactions.
  */
-async function getLastSyncTimestamp(): Promise<number> {
+export async function getLastSyncTimestamp(): Promise<number> {
   try {
     const stored = await AsyncStorage.getItem(LAST_SMS_SYNC_KEY);
     if (stored) {
-      return parseInt(stored, 10);
+      const parsed = parseInt(stored, 10);
+      if (!isNaN(parsed) && parsed > 0) {
+        return parsed;
+      }
     }
-    // Default: scan last 7 days on first launch
-    return Date.now() - 7 * 24 * 60 * 60 * 1000;
+    // Default: scan last 14 days on first launch
+    return Date.now() - 14 * 24 * 60 * 60 * 1000;
   } catch {
-    return Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return Date.now() - 14 * 24 * 60 * 60 * 1000;
   }
 }
 
 /**
  * Persists the current time as the last sync timestamp.
  */
-async function setLastSyncTimestamp(): Promise<void> {
+export async function setLastSyncTimestamp(ts: number = Date.now()): Promise<void> {
   try {
-    await AsyncStorage.setItem(LAST_SMS_SYNC_KEY, Date.now().toString());
+    await AsyncStorage.setItem(LAST_SMS_SYNC_KEY, ts.toString());
   } catch (err) {
     console.warn('[smsInboxSync] Failed to save sync timestamp:', err);
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// RESET sync timestamp (useful for testing / "re-scan all" feature)
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Resets the sync timestamp so the next sync will re-scan the past N days.
@@ -198,14 +103,14 @@ export async function resetSMSSyncTimestamp(daysBack: number = 30): Promise<void
  * Call this:
  *  - On DashboardScreen mount (useEffect)
  *  - On pull-to-refresh
- *  - After READ_SMS permission is granted
+ *  - When user taps "Sync SMS"
  *
- * Flow:
- *   READ Inbox (since last sync)
+ * Pipeline:
+ *   Native Inbox Query (date > lastSync)
  *     → TRAI DLT Validator (Gate 1, 2, 3)
- *     → Regex Amount/Merchant Extractor
+ *     → Entity Regex Extractor (Amount, Merchant, Type)
  *     → SetFit ONNX Edge Categorizer
- *     → SQLite Parameterized INSERT
+ *     → Local SQLite Transaction (INSERT)
  *     → Update lastSyncTimestamp
  *
  * @param defaultAccountId - SQLite account_id to associate transactions with
@@ -226,24 +131,36 @@ export async function syncBankSMSInbox(
   }
 
   try {
-    const lastSync = await getLastSyncTimestamp();
-    console.log(
-      `[smsInboxSync] Scanning inbox since ${new Date(lastSync).toLocaleString('en-IN')}`
+    // 1. Verify READ_SMS permission
+    const hasPermission = await PermissionsAndroid.check(
+      PermissionsAndroid.PERMISSIONS.READ_SMS
     );
 
-    const messages = await readSMSInbox(lastSync);
-    result.found = messages.length;
+    if (!hasPermission) {
+      console.log('[smsInboxSync] READ_SMS permission not yet granted. Skipping sync.');
+      return { ...result, error: 'PERMISSION_NOT_GRANTED' };
+    }
 
-    if (messages.length === 0) {
-      console.log('[smsInboxSync] No new messages found since last sync.');
+    // 2. Determine time range
+    const lastSync = await getLastSyncTimestamp();
+    console.log(
+      `[smsInboxSync] Querying native inbox since: ${new Date(lastSync).toLocaleString('en-IN')}`
+    );
+
+    // 3. Query native Android inbox via ExpoSmsReader
+    const rawMessages: RawSmsItem[] = await getSmsList(lastSync, 100);
+    result.found = rawMessages.length;
+
+    if (rawMessages.length === 0) {
+      console.log('[smsInboxSync] No messages found since last sync.');
       await setLastSyncTimestamp();
       return result;
     }
 
-    console.log(`[smsInboxSync] Found ${messages.length} new messages. Processing...`);
+    console.log(`[smsInboxSync] Retrieved ${rawMessages.length} candidate messages from native inbox.`);
 
-    // Process each message through the TRAI → ONNX → SQLite pipeline
-    for (const sms of messages) {
+    // 4. Process each message through the TRAI DLT → SetFit ONNX → SQLite pipeline
+    for (const sms of rawMessages) {
       const sender = (sms.address || '').trim();
       const body = (sms.body || '').trim();
 
@@ -259,26 +176,26 @@ export async function syncBankSMSInbox(
           result.saved++;
           result.savedMerchants.push(parseResult.extracted.merchant);
           console.log(
-            `[smsInboxSync] ✅ Saved: ${parseResult.extracted.merchant} ` +
-            `₹${parseResult.extracted.amount} → [${parseResult.extracted.uiCategory}]`
+            `[smsInboxSync] ✅ Saved transaction: ${parseResult.extracted.merchant} ` +
+            `₹${parseResult.extracted.amount} (${parseResult.extracted.uiCategory})`
           );
         } else {
           result.skipped++;
           console.log(
-            `[smsInboxSync] ⏭ Skipped (${sender}): ${parseResult.error || 'Not a bank transaction'}`
+            `[smsInboxSync] ⏭ Skipped message from "${sender}": ${parseResult.error || 'Non-financial or invalid format'}`
           );
         }
       } catch (msgErr) {
         result.skipped++;
-        console.warn(`[smsInboxSync] Error processing message from ${sender}:`, msgErr);
+        console.warn(`[smsInboxSync] Failed processing message from ${sender}:`, msgErr);
       }
     }
 
-    // Update the sync timestamp AFTER processing all messages
+    // 5. Update sync timestamp to now
     await setLastSyncTimestamp();
 
     console.log(
-      `[smsInboxSync] Sync complete: ${result.saved} saved, ${result.skipped} skipped.`
+      `[smsInboxSync] Sync completed: ${result.saved} saved to SQLite, ${result.skipped} filtered out.`
     );
     return result;
   } catch (err) {
