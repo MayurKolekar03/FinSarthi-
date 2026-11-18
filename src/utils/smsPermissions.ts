@@ -4,11 +4,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const SMS_PERMISSION_REQUESTED_KEY = '@finsarathi_sms_permission_requested';
 
 /**
- * Requests READ_SMS and RECEIVE_SMS permissions on Android using PermissionsAndroid.
- * Displays a courteous explanation if permissions are denied.
+ * Requests only READ_SMS permission on Android.
+ * RECEIVE_SMS is intentionally NOT requested — it causes Google Play Protect
+ * to silently quarantine incoming bank/OTP shortcode messages on sideloaded APKs.
+ * Instead, FinSarathi uses an App-Open Batch Sync model (reads inbox on launch).
  *
- * @param force If true, prompts even if already requested before.
- * @returns boolean indicating whether SMS permissions were granted.
+ * @param force If true, re-prompts even if already requested before.
+ * @returns boolean indicating whether READ_SMS permission was granted.
  */
 export async function requestSMSPermissions(force: boolean = false): Promise<boolean> {
   // SMS permissions are only relevant on Android
@@ -17,23 +19,19 @@ export async function requestSMSPermissions(force: boolean = false): Promise<boo
   }
 
   try {
-    // Check if permissions are already granted
+    // Check if READ_SMS is already granted
     const hasReadPermission = await PermissionsAndroid.check(
       PermissionsAndroid.PERMISSIONS.READ_SMS
     );
-    const hasReceivePermission = await PermissionsAndroid.check(
-      PermissionsAndroid.PERMISSIONS.RECEIVE_SMS
-    );
 
-    if (hasReadPermission && hasReceivePermission) {
+    if (hasReadPermission) {
       return true;
     }
 
-    // Check if this is the first time prompting unless forced
+    // Check if this is the first time prompting (unless forced)
     if (!force) {
       const alreadyPrompted = await AsyncStorage.getItem(SMS_PERMISSION_REQUESTED_KEY);
       if (alreadyPrompted === 'true') {
-        // User already responded on previous launch
         return false;
       }
     }
@@ -41,42 +39,41 @@ export async function requestSMSPermissions(force: boolean = false): Promise<boo
     // Mark that we have prompted the user
     await AsyncStorage.setItem(SMS_PERMISSION_REQUESTED_KEY, 'true');
 
-    // Request permissions at runtime
-    const results = await PermissionsAndroid.requestMultiple([
+    // Request only READ_SMS at runtime
+    const result = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.READ_SMS,
-      PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
-    ]);
+      {
+        title: 'FinSarathi Needs SMS Access',
+        message:
+          'FinSarathi reads your bank SMS messages to automatically log transactions ' +
+          '— 100% on-device, zero data ever leaves your phone.',
+        buttonNeutral: 'Ask Later',
+        buttonNegative: 'Not Now',
+        buttonPositive: 'Allow',
+      }
+    );
 
-    const readGranted =
-      results[PermissionsAndroid.PERMISSIONS.READ_SMS] ===
-      PermissionsAndroid.RESULTS.GRANTED;
-    const receiveGranted =
-      results[PermissionsAndroid.PERMISSIONS.RECEIVE_SMS] ===
-      PermissionsAndroid.RESULTS.GRANTED;
-
-    if (readGranted && receiveGranted) {
+    if (result === PermissionsAndroid.RESULTS.GRANTED) {
       return true;
     }
 
-    // Polite fallback alert if denied
+    // Polite fallback if denied
     Alert.alert(
       'SMS Access Needed',
-      'FinSarathi needs SMS access to automatically track your expenses securely on-device. All transaction parsing runs 100% locally with zero cloud upload.',
+      'FinSarathi needs SMS read access to automatically detect and log your bank transactions. ' +
+        'All parsing happens 100% locally — no data leaves your device.',
       [
         { text: 'Not Now', style: 'cancel' },
         {
-          text: 'Grant Permission',
-          onPress: () => {
-            requestSMSPermissions(true);
-          },
+          text: 'Grant Access',
+          onPress: () => requestSMSPermissions(true),
         },
       ]
     );
 
     return false;
   } catch (error) {
-    console.warn('[smsPermissions] Error requesting SMS permissions:', error);
+    console.warn('[smsPermissions] Error requesting READ_SMS permission:', error);
     return false;
   }
 }
-

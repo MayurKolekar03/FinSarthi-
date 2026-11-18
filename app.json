@@ -23,9 +23,10 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "enableProguardInReleaseBuilds": true,
+      "enableShrinkResourcesInReleaseBuilds": true,
       "permissions": [
         "READ_SMS",
-        "RECEIVE_SMS",
         "android.permission.RECORD_AUDIO"
       ]
     },

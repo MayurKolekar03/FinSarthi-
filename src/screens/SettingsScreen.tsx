@@ -9,10 +9,14 @@ import {
   Switch,
   Alert,
   ActivityIndicator,
+  Share,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useTheme, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useLanguage } from '../context/LanguageContext';
+import { SupportedLanguage } from '../types';
 import { resetDatabase } from '../database/seeder';
+import { exportMonthlyStatementAsPDF } from '../utils/pdfExport';
 import {
   ShieldCheck,
   CloudUpload,
@@ -25,21 +29,32 @@ import {
   ExternalLink,
   Database,
   FileDown,
+  Globe,
+  Bell,
+  HelpCircle,
+  Info,
+  Gift,
+  ChevronRight,
+  Crown,
+  Moon,
+  Sun,
 } from 'lucide-react-native';
-import { exportMonthlyStatementAsPDF } from '../utils/pdfExport';
 
 export const SettingsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { theme, isDark, themeMode, setThemeMode, toggleTheme } = useTheme();
+  const { language, setLanguage } = useLanguage();
 
-  // Google Sign-in state
+  // User state
+  const [userName, setUserName] = useState('Mayur Kolekar');
+  const [userEmail, setUserEmail] = useState('mayur@gmail.com');
   const [isGoogleConnected, setIsGoogleConnected] = useState(true);
-  const [googleEmail, setGoogleEmail] = useState('mayur.fintech@gmail.com');
 
-  // Decentralized Drive Backup state
+  // Backup state
   const [lastBackup, setLastBackup] = useState('Just now - Local SQLite encrypted');
   const [isBackingUp, setIsBackingUp] = useState(false);
 
-  // BYOK (Bring Your Own Key) Groq Key state
+  // Groq API Key state
   const [groqApiKey, setGroqApiKey] = useState('gsk_live_fin_••••••••••••••98a2');
   const [showKey, setShowKey] = useState(false);
   const [isTestingKey, setIsTestingKey] = useState(false);
@@ -48,33 +63,14 @@ export const SettingsScreen: React.FC = () => {
   // Security Toggles
   const [biometricEnabled, setBiometricEnabled] = useState(true);
   const [privacyGuardrails, setPrivacyGuardrails] = useState(true);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  // Section collapse states
+  const [showSecuritySection, setShowSecuritySection] = useState(false);
+  const [showKeySection, setShowKeySection] = useState(false);
 
   // PDF Export state
   const [isExportingPDF, setIsExportingPDF] = useState(false);
-
-  const handleGoogleConnectToggle = () => {
-    if (isGoogleConnected) {
-      Alert.alert(
-        'Disconnect Google Account?',
-        'Your local database will remain completely intact on your device.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Disconnect',
-            style: 'destructive',
-            onPress: () => {
-              setIsGoogleConnected(false);
-              setGoogleEmail('');
-            },
-          },
-        ]
-      );
-    } else {
-      setIsGoogleConnected(true);
-      setGoogleEmail('mayur.fintech@gmail.com');
-      Alert.alert('Account Linked', 'Google OAuth account connected securely.');
-    }
-  };
 
   const handleBackupNow = () => {
     setIsBackingUp(true);
@@ -93,277 +89,418 @@ export const SettingsScreen: React.FC = () => {
     setIsExportingPDF(true);
     try {
       await exportMonthlyStatementAsPDF();
+    } catch (e) {
+      Alert.alert('Export Error', 'Could not generate monthly PDF statement.');
     } finally {
       setIsExportingPDF(false);
     }
   };
 
-  const handleTestGroqKey = () => {
-    if (!groqApiKey.trim()) {
-      Alert.alert('Missing Key', 'Please enter your Groq API key first.');
-      return;
-    }
-
-    setIsTestingKey(true);
-    setTimeout(() => {
-      setIsTestingKey(false);
-      setKeyStatus('valid');
-      Alert.alert(
-        'Groq Connectivity Confirmed! ⚡',
-        'Ping latency: 142ms. LLM Inference Ready for Llama-3.3-70B multilingual parsing.'
-      );
-    }, 1000);
-  };
-
-  const handleResetData = () => {
+  const handleResetLedger = () => {
     Alert.alert(
-      'Reset to 15 Realistic Seed Transactions?',
-      'This will re-initialize your local SQLite database with initial demo records.',
+      'Reset Entire Ledger?',
+      'This will erase all local accounts and transactions and reload clean initial mock data. This action cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Reset & Reseed',
+          text: 'Reset Database',
           style: 'destructive',
           onPress: async () => {
-            await resetDatabase();
-            Alert.alert('Database Reseeded', 'Default accounts & 15 transactions restored.');
+            try {
+              await resetDatabase();
+              Alert.alert('Database Reset', 'Ledger has been safely restored to default seed state.');
+            } catch (err) {
+              Alert.alert('Error', 'Failed to reset database.');
+            }
           },
         },
       ]
     );
   };
 
+  const handleInviteFriends = async () => {
+    try {
+      await Share.share({
+        message: 'Join FinSarathi AI — the ultimate privacy-first multilingual personal finance assistant! Get ₹100 cashback when you sign up using my link: https://finsarathi.ai/invite/MK987',
+      });
+    } catch (e) {
+      // Ignore share dismissal
+    }
+  };
+
+  const handleLogout = () => {
+    Alert.alert(
+      'Log Out',
+      'Are you sure you want to log out of FinSarathi? Your local encrypted SQLite database will remain secure on this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert('Logged Out', 'You have been safely signed out.');
+          },
+        },
+      ]
+    );
+  };
+
+  const cycleLanguage = () => {
+    const sequence: SupportedLanguage[] = ['EN', 'HI', 'MR'];
+    const nextIdx = (sequence.indexOf(language) + 1) % sequence.length;
+    setLanguage(sequence[nextIdx]);
+  };
+
+  const getLanguageLabel = () => {
+    if (language === 'HI') return 'हिंदी';
+    if (language === 'MR') return 'मराठी';
+    return 'English';
+  };
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
+      {/* Screen Title */}
+      <View style={styles.header}>
+        <Text style={[styles.headerTitle, { color: theme.text }]}>Profile & Settings</Text>
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 90 }]}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.title}>Settings & Privacy</Text>
-          <Text style={styles.subtitle}>Zero-Cloud Personal Sovereign Finance</Text>
-        </View>
-
-        {/* 1. Google Sign-In Card */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.iconCircle}>
-              <CheckCircle2 size={18} color={isGoogleConnected ? Colors.emeraldGreen : Colors.slateGray} />
-            </View>
-            <View style={styles.headerTextGroup}>
-              <Text style={styles.cardTitle}>Google Account Authentication</Text>
-              <Text style={styles.cardDesc}>
-                {isGoogleConnected
-                  ? `Connected as ${googleEmail}`
-                  : 'Link to enable decentralized private backup'}
-              </Text>
-            </View>
+        {/* Profile Card */}
+        <View
+          style={[
+            styles.profileCard,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          {/* Avatar Initials MK */}
+          <View style={[styles.avatarCircle, { backgroundColor: theme.primary }]}>
+            <Text style={styles.avatarInitials}>MK</Text>
           </View>
 
-          <TouchableOpacity
-            style={[
-              styles.actionButton,
-              isGoogleConnected ? styles.actionButtonOutline : styles.actionButtonPrimary,
-            ]}
-            onPress={handleGoogleConnectToggle}
-            activeOpacity={0.8}
-          >
-            <Text
+          <View style={styles.profileDetails}>
+            <View style={styles.nameRow}>
+              <Text style={[styles.profileName, { color: theme.text }]}>{userName}</Text>
+              <View style={[styles.premiumBadge, { backgroundColor: 'rgba(255, 215, 0, 0.15)' }]}>
+                <Crown size={12} color="#D97706" />
+                <Text style={styles.premiumText}>Premium User</Text>
+              </View>
+            </View>
+            <Text style={[styles.profileEmail, { color: theme.textSecondary }]}>{userEmail}</Text>
+          </View>
+        </View>
+
+        {/* Theme Mode Selector Pill */}
+        <View
+          style={[
+            styles.themeCard,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <View style={styles.themeLeft}>
+            {isDark ? <Moon size={18} color={theme.primary} /> : <Sun size={18} color="#FFA502" />}
+            <Text style={[styles.themeLabel, { color: theme.text }]}>App Theme</Text>
+          </View>
+
+          <View style={[styles.themePillsRow, { backgroundColor: isDark ? theme.cardLight : '#F1F5F9' }]}>
+            <TouchableOpacity
+              onPress={() => setThemeMode('dark')}
               style={[
-                styles.actionButtonText,
-                isGoogleConnected ? styles.actionButtonTextOutline : styles.actionButtonTextPrimary,
+                styles.themePill,
+                themeMode === 'dark' && { backgroundColor: theme.primary },
               ]}
             >
-              {isGoogleConnected ? 'Disconnect Account' : 'Connect Account'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* 2. Decentralized Google Drive Backup */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={[styles.iconCircle, { backgroundColor: Colors.cardBgLight }]}>
-              <CloudUpload size={18} color={Colors.blueAccent} />
-            </View>
-            <View style={styles.headerTextGroup}>
-              <Text style={styles.cardTitle}>Secure Data Backup (Google Drive)</Text>
-              <Text style={styles.cardDesc}>
-                Client-side encrypted ledger stored strictly in your own Drive
+              <Text
+                style={[
+                  styles.themePillText,
+                  { color: themeMode === 'dark' ? '#FFFFFF' : theme.textSecondary, fontWeight: themeMode === 'dark' ? '700' : '500' },
+                ]}
+              >
+                Dark
               </Text>
-            </View>
-          </View>
-
-          <View style={styles.backupStatusBox}>
-            <Text style={styles.backupStatusLabel}>Backup Status:</Text>
-            <Text style={styles.backupStatusValue}>{lastBackup}</Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.backupButton}
-            onPress={handleBackupNow}
-            disabled={isBackingUp}
-            activeOpacity={0.8}
-          >
-            {isBackingUp ? (
-              <ActivityIndicator size="small" color={Colors.primaryNavy} />
-            ) : (
-              <>
-                <RefreshCw size={15} color={Colors.primaryNavy} />
-                <Text style={styles.backupButtonText}>Backup Data Now</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* 3. Monthly Account Statement PDF Export */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={[styles.iconCircle, { backgroundColor: Colors.emeraldLight }]}>
-              <FileDown size={18} color={Colors.emeraldGreen} />
-            </View>
-            <View style={styles.headerTextGroup}>
-              <Text style={styles.cardTitle}>Monthly Account Statement</Text>
-              <Text style={styles.cardDesc}>
-                Export and share an encrypted PDF statement for this month
-              </Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            style={styles.backupButton}
-            onPress={handleExportPDF}
-            disabled={isExportingPDF}
-            activeOpacity={0.8}
-            id="btn-settings-export-pdf"
-          >
-            {isExportingPDF ? (
-              <ActivityIndicator size="small" color={Colors.primaryNavy} />
-            ) : (
-              <>
-                <FileDown size={15} color={Colors.primaryNavy} />
-                <Text style={styles.backupButtonText}>Export Statement as PDF</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* 3. BYOK — Developer only (hidden in production) */}
-        {__DEV__ && (
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={[styles.iconCircle, { backgroundColor: Colors.amberLight }]}>
-              <KeyRound size={18} color={Colors.amberWarn} />
-            </View>
-            <View style={styles.headerTextGroup}>
-              <Text style={styles.cardTitle}>BYOK (Bring Your Own Key)</Text>
-              <Text style={styles.cardDesc}>
-                Direct client-to-inference with personal Groq API Key
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.inputLabel}>Groq API Key (Llama-3.3)</Text>
-          <View style={styles.keyInputContainer}>
-            <TextInput
-              style={styles.keyInput}
-              value={groqApiKey}
-              onChangeText={(text) => {
-                setGroqApiKey(text);
-                setKeyStatus('idle');
-              }}
-              placeholder="gsk_..."
-              placeholderTextColor={Colors.slateGray}
-              secureTextEntry={!showKey}
-              autoCapitalize="none"
-            />
-            <TouchableOpacity
-              style={styles.showKeyBtn}
-              onPress={() => setShowKey(!showKey)}
-            >
-              <Text style={styles.showKeyText}>{showKey ? 'Hide' : 'Show'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.keyActionRow}>
-            <TouchableOpacity
-              style={styles.testKeyButton}
-              onPress={handleTestGroqKey}
-              disabled={isTestingKey}
-              activeOpacity={0.8}
-            >
-              {isTestingKey ? (
-                <ActivityIndicator size="small" color={Colors.crispWhite} />
-              ) : (
-                <Text style={styles.testKeyText}>Test Connectivity ⚡</Text>
-              )}
             </TouchableOpacity>
 
-            {keyStatus === 'valid' && (
-              <View style={styles.validPill}>
-                <CheckCircle2 size={12} color={Colors.emeraldGreen} />
-                <Text style={styles.validPillText}>Online (142ms)</Text>
+            <TouchableOpacity
+              onPress={() => setThemeMode('light')}
+              style={[
+                styles.themePill,
+                themeMode === 'light' && { backgroundColor: theme.primary },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.themePillText,
+                  { color: themeMode === 'light' ? '#FFFFFF' : theme.textSecondary, fontWeight: themeMode === 'light' ? '700' : '500' },
+                ]}
+              >
+                Light
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Invite Friends Teal Banner Card */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={[
+            styles.inviteCard,
+            {
+              backgroundColor: isDark ? '#143834' : '#E6F8F3',
+              borderColor: 'rgba(0, 184, 148, 0.4)',
+            },
+          ]}
+          onPress={handleInviteFriends}
+        >
+          <View style={styles.inviteLeft}>
+            <View style={[styles.inviteIconCircle, { backgroundColor: theme.primary }]}>
+              <Gift size={22} color="#FFFFFF" />
+            </View>
+            <View style={styles.inviteTextWrap}>
+              <Text style={[styles.inviteTitle, { color: isDark ? '#FFFFFF' : '#0D1B2A' }]}>
+                Invite Friends — Earn ₹100
+              </Text>
+              <Text style={[styles.inviteSub, { color: isDark ? '#A7F3D0' : '#047857' }]}>
+                Share FinSarathi with friends and get instant cashback!
+              </Text>
+            </View>
+          </View>
+          <ChevronRight size={18} color={theme.primary} />
+        </TouchableOpacity>
+
+        {/* Menu Items List */}
+        <View
+          style={[
+            styles.menuCard,
+            {
+              backgroundColor: theme.card,
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          {/* Language / भाषा */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={cycleLanguage}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(0, 184, 148, 0.15)' }]}>
+                <Globe size={18} color={theme.primary} />
               </View>
-            )}
-          </View>
-        </View>
-        )}
-
-        {/* 4. Security & Guardrails */}
-        <View style={styles.card}>
-          <Text style={styles.sectionHeading}>Security & Privacy Engine</Text>
-
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextGroup}>
-              <Text style={styles.switchLabel}>Biometric App Lock</Text>
-              <Text style={styles.switchSub}>Require FaceID/Fingerprint on launch</Text>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Language / भाषा</Text>
             </View>
-            <Switch
-              value={biometricEnabled}
-              onValueChange={setBiometricEnabled}
-              trackColor={{ false: Colors.cardBgLight, true: Colors.emeraldGreen }}
-              thumbColor={Colors.crispWhite}
-            />
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextGroup}>
-              <Text style={styles.switchLabel}>Bank-Level Privacy (100% Offline)</Text>
-              <Text style={styles.switchSub}>Strict compliance with local financial storage norms</Text>
+            <View style={styles.menuItemRight}>
+              <Text style={[styles.menuItemValue, { color: theme.primary }]}>{getLanguageLabel()}</Text>
+              <ChevronRight size={16} color={theme.textSecondary} />
             </View>
-            <Switch
-              value={privacyGuardrails}
-              onValueChange={setPrivacyGuardrails}
-              trackColor={{ false: Colors.cardBgLight, true: Colors.emeraldGreen }}
-              thumbColor={Colors.crispWhite}
-            />
-          </View>
-        </View>
+          </TouchableOpacity>
 
-        {/* 5. Database Maintenance — Developer only */}
-        {__DEV__ && (
-        <View style={styles.card}>
-          <Text style={styles.sectionHeading}>Developer & Database Tools</Text>
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* Privacy & Security */}
           <TouchableOpacity
-            style={styles.resetBtn}
-            onPress={handleResetData}
-            activeOpacity={0.8}
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={() => setShowSecuritySection(!showSecuritySection)}
           >
-            <Database size={16} color={Colors.debitRed} />
-            <Text style={styles.resetBtnText}>Reseed 15 Realistic Transactions</Text>
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(56, 189, 248, 0.15)' }]}>
+                <Lock size={18} color="#38BDF8" />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Privacy & Security</Text>
+            </View>
+            <ChevronRight size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+
+          {showSecuritySection && (
+            <View style={[styles.nestedSection, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC' }]}>
+              <View style={styles.toggleRow}>
+                <Text style={[styles.toggleLabel, { color: theme.text }]}>Biometric Lock (FaceID / Fingerprint)</Text>
+                <Switch
+                  value={biometricEnabled}
+                  onValueChange={setBiometricEnabled}
+                  trackColor={{ false: '#64748B', true: theme.primary }}
+                />
+              </View>
+              <View style={styles.toggleRow}>
+                <Text style={[styles.toggleLabel, { color: theme.text }]}>Zero-Cloud Privacy Guardrails</Text>
+                <Switch
+                  value={privacyGuardrails}
+                  onValueChange={setPrivacyGuardrails}
+                  trackColor={{ false: '#64748B', true: theme.primary }}
+                />
+              </View>
+            </View>
+          )}
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* Backup Data */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={handleBackupNow}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(168, 85, 247, 0.15)' }]}>
+                <CloudUpload size={18} color="#A855F7" />
+              </View>
+              <View>
+                <Text style={[styles.menuItemTitle, { color: theme.text }]}>Backup Data</Text>
+                <Text style={[styles.menuItemSub, { color: theme.textSecondary }]}>{lastBackup}</Text>
+              </View>
+            </View>
+            {isBackingUp ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <ChevronRight size={16} color={theme.textSecondary} />
+            )}
+          </TouchableOpacity>
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* Export PDF Statement */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={handleExportPDF}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(255, 165, 2, 0.15)' }]}>
+                <FileDown size={18} color="#FFA502" />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Export PDF Statement</Text>
+            </View>
+            {isExportingPDF ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <ChevronRight size={16} color={theme.textSecondary} />
+            )}
+          </TouchableOpacity>
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* AI Settings (BYOK) */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={() => setShowKeySection(!showKeySection)}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(0, 184, 148, 0.15)' }]}>
+                <KeyRound size={18} color={theme.primary} />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>AI Configuration (BYOK)</Text>
+            </View>
+            <ChevronRight size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+
+          {showKeySection && (
+            <View style={[styles.nestedSection, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC' }]}>
+              <Text style={[styles.nestedDesc, { color: theme.textSecondary }]}>
+                FinSarathi uses Groq's low-latency Llama 3.3 for conversational financial intelligence.
+              </Text>
+              <TextInput
+                style={[styles.keyInput, { backgroundColor: theme.card, color: theme.text, borderColor: theme.border }]}
+                value={groqApiKey}
+                onChangeText={setGroqApiKey}
+                placeholder="gsk_••••••••••••••••"
+                placeholderTextColor={theme.textMuted}
+                secureTextEntry={!showKey}
+              />
+              <TouchableOpacity
+                onPress={() => Alert.alert('Key Saved', 'Custom Groq API key active.')}
+                style={[styles.saveKeyBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={styles.saveKeyBtnText}>Save API Key</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* Notifications */}
+          <View style={styles.menuItem}>
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(236, 72, 153, 0.15)' }]}>
+                <Bell size={18} color="#EC4899" />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Notifications</Text>
+            </View>
+            <Switch
+              value={notificationsEnabled}
+              onValueChange={setNotificationsEnabled}
+              trackColor={{ false: '#64748B', true: theme.primary }}
+            />
+          </View>
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* Help & Support */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={() => Alert.alert('Help & Support', 'FinSarathi is 100% offline-first. For issues, contact support@finsarathi.ai')}
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(129, 140, 248, 0.15)' }]}>
+                <HelpCircle size={18} color="#818CF8" />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>Help & Support</Text>
+            </View>
+            <ChevronRight size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+
+          <View style={[styles.menuDivider, { backgroundColor: theme.border }]} />
+
+          {/* About FinSarathi */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.menuItem}
+            onPress={() =>
+              Alert.alert(
+                'About FinSarathi.AI',
+                'FinSarathi v1.0.0 (Expo SDK 57)\nRBI Compliant Zero-Cloud Architecture\nZero telemetry or tracking.'
+              )
+            }
+          >
+            <View style={styles.menuItemLeft}>
+              <View style={[styles.menuIconBadge, { backgroundColor: 'rgba(20, 184, 166, 0.15)' }]}>
+                <Info size={18} color="#14B8A6" />
+              </View>
+              <Text style={[styles.menuItemTitle, { color: theme.text }]}>About FinSarathi</Text>
+            </View>
+            <Text style={[styles.menuItemValue, { color: theme.textSecondary }]}>v1.0.0</Text>
           </TouchableOpacity>
         </View>
-        )}
 
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerBrand}>FinSarathi.AI • v1.0.0</Text>
-          <Text style={styles.footerSub}>
-            Zero-Cloud Architecture • Designed for Indian Users
-          </Text>
-        </View>
+        {/* Reset Ledger Button */}
+        <TouchableOpacity
+          activeOpacity={0.7}
+          style={[styles.resetButton, { borderColor: 'rgba(255, 107, 107, 0.3)' }]}
+          onPress={handleResetLedger}
+        >
+          <Database size={16} color="#FF6B6B" />
+          <Text style={styles.resetButtonText}>Reset Local SQLite Ledger</Text>
+        </TouchableOpacity>
+
+        {/* Red Logout Button */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={styles.logoutButton}
+          onPress={handleLogout}
+        >
+          <LogOut size={18} color="#FF6B6B" />
+          <Text style={styles.logoutButtonText}>Logout</Text>
+        </TouchableOpacity>
       </ScrollView>
     </View>
   );
@@ -372,238 +509,246 @@ export const SettingsScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.darkBg,
   },
   header: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.md,
+    paddingVertical: Spacing.md,
   },
-  title: {
-    color: Colors.crispWhite,
-    fontSize: Typography['2xl'],
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  scrollContent: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
+  },
+  profileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.lg,
+    borderRadius: BorderRadius['2xl'],
+    borderWidth: 1,
+  },
+  avatarCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitials: {
+    color: '#FFFFFF',
+    fontSize: 22,
     fontWeight: '800',
   },
-  subtitle: {
-    color: Colors.slateGray,
-    fontSize: Typography.xs,
-    marginTop: 2,
-  },
-  card: {
-    backgroundColor: Colors.cardBg,
-    borderRadius: BorderRadius['2xl'],
-    padding: Spacing.lg,
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: Spacing.md,
-  },
-  iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.emeraldLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTextGroup: {
+  profileDetails: {
     flex: 1,
   },
-  cardTitle: {
-    color: Colors.crispWhite,
-    fontSize: Typography.md,
-    fontWeight: '700',
-  },
-  cardDesc: {
-    color: Colors.slateGray,
-    fontSize: Typography.xs,
-    marginTop: 2,
-  },
-  actionButton: {
-    paddingVertical: 10,
-    borderRadius: BorderRadius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionButtonPrimary: {
-    backgroundColor: Colors.emeraldGreen,
-  },
-  actionButtonOutline: {
-    backgroundColor: Colors.cardBgLight,
-    borderWidth: 1,
-    borderColor: Colors.borderDark,
-  },
-  actionButtonText: {
-    fontSize: Typography.sm,
-    fontWeight: '700',
-  },
-  actionButtonTextPrimary: {
-    color: Colors.primaryNavy,
-  },
-  actionButtonTextOutline: {
-    color: Colors.slateSubtle,
-  },
-  backupStatusBox: {
-    backgroundColor: Colors.darkBg,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.md,
-    marginBottom: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.borderDark,
-  },
-  backupStatusLabel: {
-    color: Colors.slateGray,
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  backupStatusValue: {
-    color: Colors.emeraldGreen,
-    fontSize: Typography.xs,
-    fontWeight: '700',
-  },
-  backupButton: {
-    backgroundColor: Colors.emeraldGreen,
+  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 11,
-    borderRadius: BorderRadius.lg,
     gap: 8,
+    flexWrap: 'wrap',
   },
-  backupButtonText: {
-    color: Colors.primaryNavy,
-    fontSize: Typography.sm,
+  profileName: {
+    fontSize: 18,
     fontWeight: '700',
   },
-  inputLabel: {
-    color: Colors.slateLight,
-    fontSize: Typography.xs,
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  keyInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.darkBg,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.borderDark,
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  keyInput: {
-    flex: 1,
-    color: Colors.crispWhite,
-    fontSize: Typography.sm,
-    paddingVertical: 10,
-  },
-  showKeyBtn: {
-    padding: 6,
-  },
-  showKeyText: {
-    color: Colors.slateSubtle,
-    fontSize: Typography.xs,
-    fontWeight: '600',
-  },
-  keyActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  testKeyButton: {
-    backgroundColor: Colors.cardBgLight,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.borderDark,
-  },
-  testKeyText: {
-    color: Colors.crispWhite,
-    fontSize: Typography.xs,
-    fontWeight: '600',
-  },
-  validPill: {
+  premiumBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.emeraldLight,
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 2,
     borderRadius: BorderRadius.full,
   },
-  validPillText: {
-    color: Colors.emeraldGreen,
+  premiumText: {
     fontSize: 11,
     fontWeight: '700',
+    color: '#D97706',
   },
-  sectionHeading: {
-    color: Colors.crispWhite,
-    fontSize: Typography.sm,
-    fontWeight: '700',
-    marginBottom: Spacing.sm,
+  profileEmail: {
+    fontSize: 13,
+    marginTop: 2,
   },
-  switchRow: {
+  themeCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
   },
-  switchTextGroup: {
-    flex: 1,
-    marginRight: Spacing.md,
+  themeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
-  switchLabel: {
-    color: Colors.slateSubtle,
-    fontSize: Typography.sm,
+  themeLabel: {
+    fontSize: 14,
     fontWeight: '600',
   },
-  switchSub: {
-    color: Colors.slateGray,
+  themePillsRow: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: BorderRadius.full,
+    gap: 2,
+  },
+  themePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+  },
+  themePillText: {
+    fontSize: 12,
+  },
+  inviteCard: {
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  inviteLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+    paddingRight: Spacing.sm,
+  },
+  inviteIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteTextWrap: {
+    flex: 1,
+  },
+  inviteTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  inviteSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  menuCard: {
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
+  },
+  menuItemLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  menuIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuItemTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  menuItemSub: {
     fontSize: 11,
     marginTop: 2,
   },
-  divider: {
-    height: 1,
-    backgroundColor: Colors.borderLight,
-    marginVertical: 6,
+  menuItemRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  resetBtn: {
+  menuItemValue: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  menuDivider: {
+    height: 1,
+    marginHorizontal: Spacing.lg,
+  },
+  nestedSection: {
+    padding: Spacing.md,
+    gap: 10,
+    marginHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderRadius: BorderRadius.lg,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  toggleLabel: {
+    fontSize: 13,
+    flex: 1,
+    paddingRight: Spacing.sm,
+  },
+  nestedDesc: {
+    fontSize: 12,
+  },
+  keyInput: {
+    height: 42,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    borderWidth: 1,
+    fontSize: 13,
+  },
+  saveKeyBtn: {
+    height: 40,
+    borderRadius: BorderRadius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveKeyBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  resetButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.darkBg,
-    paddingVertical: 11,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: 'rgba(244, 63, 94, 0.3)',
     gap: 8,
+    height: 46,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255, 107, 107, 0.08)',
   },
-  resetBtnText: {
-    color: Colors.debitRed,
-    fontSize: Typography.xs,
-    fontWeight: '700',
+  resetButtonText: {
+    color: '#FF6B6B',
+    fontWeight: '600',
+    fontSize: 13,
   },
-  footer: {
+  logoutButton: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: Spacing.lg,
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    borderRadius: BorderRadius.xl,
+    backgroundColor: 'rgba(255, 107, 107, 0.12)',
+    marginBottom: Spacing.xl,
   },
-  footerBrand: {
-    color: Colors.slateLight,
-    fontSize: Typography.xs,
+  logoutButtonText: {
+    color: '#FF6B6B',
     fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  footerSub: {
-    color: Colors.slateGray,
-    fontSize: 10,
-    marginTop: 2,
+    fontSize: 15,
   },
 });

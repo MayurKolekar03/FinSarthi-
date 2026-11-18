@@ -11,21 +11,25 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import { Header } from '../components/Header';
 import { NetWorthCard } from '../components/NetWorthCard';
 import { SpendingChart } from '../components/SpendingChart';
 import { TransactionItem } from '../components/TransactionItem';
-import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useTheme, Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { fetchAllFinanceData } from '../database/seeder';
 import { getDB } from '../database/db';
 import { Account, Transaction, SupportedLanguage, TransactionCategory } from '../types';
 import { predictCategory, mapModelLabelToCategory } from '../utils/mlService';
 import { parseAndProcessSMS } from '../utils/smsParser';
+import { syncBankSMSInbox, resetSMSSyncTimestamp } from '../utils/smsInboxSync';
 import { useLanguage } from '../context/LanguageContext';
-import { Plus, X, ArrowUpDown, ChevronRight, Check, Sparkles } from 'lucide-react-native';
+import { Plus, X, ArrowUpDown, ChevronRight, Check, Sparkles, Inbox } from 'lucide-react-native';
 
 export const DashboardScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
+  const { theme, isDark } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -35,6 +39,10 @@ export const DashboardScreen: React.FC = () => {
   const [totalBalance, setTotalBalance] = useState<number>(0);
   const [mtdSpending, setMtdSpending] = useState<number>(0);
   const [categoryExpenses, setCategoryExpenses] = useState<Record<string, number>>({});
+
+  // SMS Inbox Sync State
+  const [smsSyncing, setSmsSyncing] = useState<boolean>(false);
+  const [lastSyncResult, setLastSyncResult] = useState<{ saved: number; ts: Date } | null>(null);
 
   // Quick Log Modal State
   const [isModalVisible, setIsModalVisible] = useState(false);
@@ -65,13 +73,54 @@ export const DashboardScreen: React.FC = () => {
     }
   }, []);
 
+  /**
+   * App-Open SMS Batch Sync — reads bank SMS inbox since last sync,
+   * runs each message through TRAI validator → ONNX → SQLite pipeline.
+   * No RECEIVE_SMS permission needed; uses READ_SMS only.
+   */
+  const runSMSInboxSync = useCallback(async () => {
+    if (smsSyncing) return;
+    setSmsSyncing(true);
+    try {
+      const { syncBankSMSInbox } = await import('../utils/smsInboxSync');
+      const result = await syncBankSMSInbox(selectedAccountId);
+
+      if (result.saved > 0) {
+        setLastSyncResult({ saved: result.saved, ts: new Date() });
+        // Reload data to reflect new transactions
+        await loadData();
+        Alert.alert(
+          '📩 Transactions Auto-Detected!',
+          `${result.saved} new bank transaction${result.saved > 1 ? 's' : ''} found in your SMS inbox and saved to your offline ledger:\n\n` +
+            result.savedMerchants.map((m) => `• ${m}`).join('\n'),
+          [{ text: 'View All', style: 'default' }]
+        );
+      } else if (result.error) {
+        console.warn('[Dashboard] SMS sync error:', result.error);
+      } else {
+        console.log(
+          `[Dashboard] SMS sync: ${result.found} messages scanned, ${result.skipped} skipped, 0 new transactions.`
+        );
+      }
+    } catch (err) {
+      console.warn('[Dashboard] SMS sync failed:', err);
+    } finally {
+      setSmsSyncing(false);
+    }
+  }, [smsSyncing, selectedAccountId, loadData]);
+
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    // On mount: load SQLite data first, then run silent SMS inbox sync
+    loadData().then(() => {
+      runSMSInboxSync();
+    });
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
   const onRefresh = () => {
     setRefreshing(true);
+    // Pull-to-refresh triggers both data reload AND fresh SMS sync
     loadData();
+    runSMSInboxSync();
   };
 
   const handleCreateTransaction = async () => {
@@ -82,7 +131,6 @@ export const DashboardScreen: React.FC = () => {
     }
 
     try {
-      // Edge AI ONNX Inference for smart categorization
       const predictedLabel = await predictCategory(merchantInput.trim());
       const resolvedCategory = mapModelLabelToCategory(predictedLabel);
 
@@ -102,25 +150,32 @@ export const DashboardScreen: React.FC = () => {
       setAmountInput('');
       loadData();
     } catch (err) {
-      console.error('Failed to save transaction:', err);
+      console.error('Failed to add transaction:', err);
+      Alert.alert('Error', 'Could not record transaction to offline ledger.');
     }
   };
 
-  const handleProcessBankSMS = async (sender: string, body: string) => {
+  const handleSimulateSms = async () => {
+    if (!customSmsBody.trim()) {
+      Alert.alert('Invalid Body', 'Please enter an SMS text to simulate.');
+      return;
+    }
+
     try {
-      const res = await parseAndProcessSMS(sender, body, selectedAccountId);
+      const res = await parseAndProcessSMS(customSmsSender, customSmsBody.trim(), selectedAccountId);
       if (res.success && res.extracted) {
-        Alert.alert(
-          '⚡ SMS Parsed & Categorized!',
-          `TRAI Header: ${sender}\nMerchant: ${res.extracted.merchant}\nAmount: ₹${res.extracted.amount}\nModel Class: [${res.extracted.predictedCategory}]\nCategory: ${res.extracted.uiCategory}\n\nPersisted to local SQLite ledger.`
-        );
         setIsSmsModalVisible(false);
         loadData();
+        Alert.alert(
+          '⚡ SMS Parsed & Categorized!',
+          `TRAI Header: ${customSmsSender}\nMerchant: ${res.extracted.merchant}\nAmount: ₹${res.extracted.amount}\nCategory: ${res.extracted.uiCategory} (Edge ONNX)\nType: ${res.extracted.type.toUpperCase()}\n\nPersisted to local SQLite ledger.`
+        );
       } else {
-        Alert.alert('SMS Validation Gate', res.error || 'SMS failed validation.');
+        Alert.alert('SMS Validation Gate', res.error || 'SMS failed validation or no amount found.');
       }
     } catch (err) {
-      Alert.alert('Error', 'Failed to process SMS');
+      console.error('Error logging simulated SMS:', err);
+      Alert.alert('Error', 'Failed to process SMS.');
     }
   };
 
@@ -130,21 +185,23 @@ export const DashboardScreen: React.FC = () => {
     'Fuel & Travel',
     'Utilities & Bills',
     'Shopping',
-    'Health & Wellness',
     'Salary & Income',
+    'Health & Wellness',
+    'Entertainment',
+    'Other',
   ];
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 80 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 90 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={Colors.emeraldGreen}
-            colors={[Colors.emeraldGreen]}
+            tintColor={theme.primary}
+            colors={[theme.primary]}
           />
         }
       >
@@ -153,6 +210,7 @@ export const DashboardScreen: React.FC = () => {
           userName="Mayur"
           activeLanguage={language}
           onLanguageChange={setLanguage}
+          onNotificationPress={() => Alert.alert('Notifications', 'No new alerts. Your ledger is fully synchronized.')}
         />
 
         {/* Net Worth Card */}
@@ -160,12 +218,13 @@ export const DashboardScreen: React.FC = () => {
           totalBalance={totalBalance}
           mtdSpending={mtdSpending}
           onAddTransaction={() => setIsModalVisible(true)}
+          onViewDetails={() => navigation.navigate('Transactions')}
+          onAskAI={() => navigation.navigate('Chat')}
           onQuickAction={(action) => {
             if (action === 'budget') {
-              Alert.alert(
-                'September Forecast',
-                'Your projected end-of-month savings: ₹1,42,000. Discretionary spending is 12% below budget limits.'
-              );
+              navigation.navigate('Budget');
+            } else if (action === 'details') {
+              navigation.navigate('Transactions');
             }
           }}
         />
@@ -173,28 +232,55 @@ export const DashboardScreen: React.FC = () => {
         {/* Category Spending Donut Chart */}
         <SpendingChart categoryExpenses={categoryExpenses} />
 
+        {/* SMS Inbox Sync Banner — shows when new transactions were auto-detected */}
+        {lastSyncResult && lastSyncResult.saved > 0 && (
+          <View style={[styles.syncBanner, { backgroundColor: isDark ? 'rgba(0, 184, 148, 0.12)' : '#E6F8F3', borderColor: 'rgba(0, 184, 148, 0.4)' }]}>
+            <View style={styles.syncBannerDot} />
+            <Text style={[styles.syncBannerText, { color: theme.primary }]}>
+              📩 {lastSyncResult.saved} new transaction{lastSyncResult.saved > 1 ? 's' : ''} auto-detected from SMS inbox
+            </Text>
+          </View>
+        )}
+
         {/* Recent Transactions List Header */}
         <View style={styles.sectionHeaderRow}>
           <View>
-            <Text style={styles.sectionTitle}>{t('recentTransactions')}</Text>
-            <Text style={styles.sectionSubtitle}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('recentTransactions')}</Text>
+            <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
               {t('privacyGuard')} • {transactions.length}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity
-              style={[styles.filterChip, { backgroundColor: Colors.emeraldLight, borderColor: 'rgba(16, 185, 129, 0.4)' }]}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: isDark ? 'rgba(0, 184, 148, 0.15)' : '#E6F8F3',
+                  borderColor: 'rgba(0, 184, 148, 0.4)',
+                },
+              ]}
               onPress={() => setIsSmsModalVisible(true)}
             >
-              <Sparkles size={12} color={Colors.emeraldGreen} />
-              <Text style={[styles.filterChipText, { color: Colors.emeraldGreen, fontWeight: '700' }]}>{t('testSmsAi')}</Text>
+              <Sparkles size={12} color={theme.primary} />
+              <Text style={[styles.filterChipText, { color: theme.primary, fontWeight: '700' }]}>{t('testSmsAi')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.filterChip}
-              onPress={() => onRefresh()}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                },
+              ]}
+              onPress={() => {
+                onRefresh();
+                runSMSInboxSync();
+              }}
             >
-              <ArrowUpDown size={12} color={Colors.emeraldGreen} />
-              <Text style={styles.filterChipText}>Sync</Text>
+              <ArrowUpDown size={12} color={smsSyncing ? theme.primary : theme.primary} />
+              <Text style={[styles.filterChipText, { color: theme.textSecondary }]}>
+                {smsSyncing ? 'Syncing…' : 'Sync SMS'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -222,14 +308,14 @@ export const DashboardScreen: React.FC = () => {
         onRequestClose={() => setIsModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Quick Expense / Income Log</Text>
+              <Text style={[styles.modalTitle, { color: theme.text }]}>Quick Expense / Income Log</Text>
               <TouchableOpacity
                 onPress={() => setIsModalVisible(false)}
                 style={styles.closeBtn}
               >
-                <X size={20} color={Colors.slateLight} />
+                <X size={20} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -238,6 +324,7 @@ export const DashboardScreen: React.FC = () => {
               <TouchableOpacity
                 style={[
                   styles.typeButton,
+                  { backgroundColor: isDark ? theme.cardLight : '#F1F5F9' },
                   typeInput === 'debit' && styles.typeButtonDebitActive,
                 ]}
                 onPress={() => setTypeInput('debit')}
@@ -245,6 +332,7 @@ export const DashboardScreen: React.FC = () => {
                 <Text
                   style={[
                     styles.typeText,
+                    { color: typeInput === 'debit' ? '#FFFFFF' : theme.textSecondary },
                     typeInput === 'debit' && styles.typeTextActive,
                   ]}
                 >
@@ -254,6 +342,7 @@ export const DashboardScreen: React.FC = () => {
               <TouchableOpacity
                 style={[
                   styles.typeButton,
+                  { backgroundColor: isDark ? theme.cardLight : '#F1F5F9' },
                   typeInput === 'credit' && styles.typeButtonCreditActive,
                 ]}
                 onPress={() => setTypeInput('credit')}
@@ -261,6 +350,7 @@ export const DashboardScreen: React.FC = () => {
                 <Text
                   style={[
                     styles.typeText,
+                    { color: typeInput === 'credit' ? '#FFFFFF' : theme.textSecondary },
                     typeInput === 'credit' && styles.typeTextActive,
                   ]}
                 >
@@ -270,28 +360,28 @@ export const DashboardScreen: React.FC = () => {
             </View>
 
             {/* Merchant Input */}
-            <Text style={styles.inputLabel}>Merchant / Title</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Merchant / Title</Text>
             <TextInput
-              style={styles.modalInput}
+              style={[styles.modalInput, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC', color: theme.text, borderColor: theme.border }]}
               placeholder="e.g. Swiggy, DMart, Petrol"
-              placeholderTextColor={Colors.slateGray}
+              placeholderTextColor={theme.textMuted}
               value={merchantInput}
               onChangeText={setMerchantInput}
             />
 
             {/* Amount Input */}
-            <Text style={styles.inputLabel}>Amount (₹ INR)</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Amount (₹ INR)</Text>
             <TextInput
-              style={styles.modalInput}
+              style={[styles.modalInput, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC', color: theme.text, borderColor: theme.border }]}
               placeholder="e.g. 450"
-              placeholderTextColor={Colors.slateGray}
+              placeholderTextColor={theme.textMuted}
               keyboardType="numeric"
               value={amountInput}
               onChangeText={setAmountInput}
             />
 
             {/* Account Selector */}
-            <Text style={styles.inputLabel}>Select Account</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Select Account</Text>
             <View style={styles.accountChoiceRow}>
               {accounts.map((acc) => {
                 const isSelected = selectedAccountId === acc.id;
@@ -300,14 +390,15 @@ export const DashboardScreen: React.FC = () => {
                     key={acc.id}
                     style={[
                       styles.accountChoiceChip,
-                      isSelected && styles.accountChoiceChipActive,
+                      { backgroundColor: isDark ? theme.cardLight : '#F8FAFC', borderColor: theme.border },
+                      isSelected && { borderColor: theme.primary, backgroundColor: isDark ? 'rgba(0, 184, 148, 0.15)' : '#E6F8F3' },
                     ]}
                     onPress={() => setSelectedAccountId(acc.id)}
                   >
                     <Text
                       style={[
                         styles.accountChoiceText,
-                        isSelected && styles.accountChoiceTextActive,
+                        { color: isSelected ? theme.primary : theme.textSecondary },
                       ]}
                     >
                       {acc.bank_name}
@@ -318,7 +409,7 @@ export const DashboardScreen: React.FC = () => {
             </View>
 
             {/* Category Selector */}
-            <Text style={styles.inputLabel}>Category</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Category</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -331,14 +422,15 @@ export const DashboardScreen: React.FC = () => {
                     key={cat}
                     style={[
                       styles.categoryChip,
-                      isSelected && styles.categoryChipActive,
+                      { backgroundColor: isDark ? theme.cardLight : '#F8FAFC', borderColor: theme.border },
+                      isSelected && { backgroundColor: theme.primary, borderColor: theme.primary },
                     ]}
                     onPress={() => setCategoryInput(cat)}
                   >
                     <Text
                       style={[
                         styles.categoryChipText,
-                        isSelected && styles.categoryChipTextActive,
+                        { color: isSelected ? '#FFFFFF' : theme.textSecondary, fontWeight: isSelected ? '700' : '500' },
                       ]}
                     >
                       {cat}
@@ -350,18 +442,18 @@ export const DashboardScreen: React.FC = () => {
 
             {/* Submit Button */}
             <TouchableOpacity
-              style={styles.submitBtn}
+              style={[styles.submitBtn, { backgroundColor: theme.primary }]}
               activeOpacity={0.8}
               onPress={handleCreateTransaction}
             >
-              <Check size={18} color={Colors.primaryNavy} />
-              <Text style={styles.submitBtnText}>Save to Local SQLite Ledger</Text>
+              <Check size={18} color="#FFFFFF" />
+              <Text style={styles.submitBtnText}>Add To Local Ledger</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* Edge AI SMS Parsing & Categorization Modal */}
+      {/* SMS Simulation Modal */}
       <Modal
         visible={isSmsModalVisible}
         transparent
@@ -369,101 +461,49 @@ export const DashboardScreen: React.FC = () => {
         onRequestClose={() => setIsSmsModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <View style={[styles.modalContent, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <View style={styles.modalHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Sparkles size={20} color={Colors.emeraldGreen} />
-                <Text style={styles.modalTitle}>TRAI + SetFit ONNX Pipeline</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Sparkles size={18} color={theme.primary} />
+                <Text style={[styles.modalTitle, { color: theme.text }]}>Simulate Bank SMS</Text>
               </View>
               <TouchableOpacity
                 onPress={() => setIsSmsModalVisible(false)}
                 style={styles.closeBtn}
               >
-                <X size={20} color={Colors.slateLight} />
+                <X size={20} color={theme.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <Text style={{ color: Colors.slateLight, fontSize: 12, marginBottom: 12 }}>
-              Select a realistic Indian bank SMS or type below to test TRAI DLT validation, Edge SetFit classification, and SQLite persistence:
-            </Text>
-
-            {/* Quick SMS Presets */}
-            <Text style={styles.inputLabel}>Quick Indian Bank SMS Presets</Text>
-            <View style={{ gap: 6, marginBottom: 14 }}>
-              {[
-                {
-                  sender: 'AD-HDFCBK-T',
-                  body: 'Your HDFC Bank a/c XX1234 debited INR 450.00 at Sharma Tea Stall via UPI.',
-                  expected: 'Food',
-                },
-                {
-                  sender: 'VM-ICICIB-T',
-                  body: 'Spent INR 1,899 on your ICICI Card for Myntra Shopping. Avl Lmt: INR 85,000.',
-                  expected: 'Shopping',
-                },
-                {
-                  sender: 'VK-SBIINB-T',
-                  body: 'Paid Rs. 340 to Uber India via UPI ref 492019. Balance: Rs. 42,100.',
-                  expected: 'Travel',
-                },
-                {
-                  sender: 'AD-AXISBK-T',
-                  body: 'Auto-debit of INR 4,500 for HDFC Home Loan EMI completed on 12-Oct-26.',
-                  expected: 'EMI',
-                },
-              ].map((preset, idx) => (
-                <TouchableOpacity
-                  key={idx}
-                  style={{
-                    backgroundColor: Colors.cardBgLight,
-                    padding: 10,
-                    borderRadius: BorderRadius.md,
-                    borderWidth: 1,
-                    borderColor: Colors.borderDark,
-                  }}
-                  onPress={() => {
-                    setCustomSmsSender(preset.sender);
-                    setCustomSmsBody(preset.body);
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 }}>
-                    <Text style={{ color: Colors.emeraldGreen, fontWeight: '700', fontSize: 11 }}>{preset.sender}</Text>
-                    <Text style={{ color: Colors.slateSubtle, fontSize: 10 }}>Target: {preset.expected}</Text>
-                  </View>
-                  <Text style={{ color: Colors.crispWhite, fontSize: 11 }} numberOfLines={1}>{preset.body}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            {/* Sender Header Input */}
-            <Text style={styles.inputLabel}>TRAI Sender Header</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>SMS Sender Header</Text>
             <TextInput
-              style={styles.modalInput}
+              style={[styles.modalInput, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC', color: theme.text, borderColor: theme.border }]}
+              placeholder="e.g. AD-HDFCBK-T"
+              placeholderTextColor={theme.textMuted}
               value={customSmsSender}
               onChangeText={setCustomSmsSender}
-              placeholder="e.g. AD-HDFCBK-T"
-              placeholderTextColor={Colors.slateGray}
             />
 
-            {/* SMS Body Input */}
-            <Text style={styles.inputLabel}>SMS Body</Text>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>SMS Text Body</Text>
             <TextInput
-              style={[styles.modalInput, { height: 60, textAlignVertical: 'top' }]}
+              style={[
+                styles.modalInput,
+                { height: 80, textAlignVertical: 'top', backgroundColor: isDark ? theme.cardLight : '#F8FAFC', color: theme.text, borderColor: theme.border },
+              ]}
+              multiline
+              placeholder="Paste raw bank alert SMS..."
+              placeholderTextColor={theme.textMuted}
               value={customSmsBody}
               onChangeText={setCustomSmsBody}
-              placeholder="Paste raw SMS text..."
-              placeholderTextColor={Colors.slateGray}
-              multiline
             />
 
-            {/* Parse & Classify Button */}
             <TouchableOpacity
-              style={styles.submitBtn}
+              style={[styles.submitBtn, { backgroundColor: theme.primary }]}
               activeOpacity={0.8}
-              onPress={() => handleProcessBankSMS(customSmsSender, customSmsBody)}
+              onPress={handleSimulateSms}
             >
-              <Sparkles size={18} color={Colors.primaryNavy} />
-              <Text style={styles.submitBtnText}>Run On-Device ONNX Inference</Text>
+              <Sparkles size={18} color="#FFFFFF" />
+              <Text style={styles.submitBtnText}>Parse & Categorize (Edge AI)</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -475,54 +515,71 @@ export const DashboardScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.darkBg,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     paddingHorizontal: Spacing.lg,
     marginTop: Spacing.xl,
     marginBottom: Spacing.md,
   },
   sectionTitle: {
-    color: Colors.crispWhite,
-    fontSize: Typography.xl,
+    fontSize: Typography.lg,
     fontWeight: '700',
+    letterSpacing: -0.2,
   },
   sectionSubtitle: {
-    color: Colors.slateGray,
     fontSize: Typography.xs,
+    fontWeight: '500',
     marginTop: 2,
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.cardBg,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
   },
   filterChipText: {
-    color: Colors.emeraldGreen,
     fontSize: Typography.xs,
-    fontWeight: '700',
+    fontWeight: '600',
+  },
+  syncBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.sm,
+    marginBottom: 2,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    gap: 8,
+  },
+  syncBannerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#00B894',
+  },
+  syncBannerText: {
+    fontSize: Typography.xs,
+    fontWeight: '600',
+    flex: 1,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(2, 12, 27, 0.85)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    backgroundColor: Colors.cardBg,
     borderTopLeftRadius: BorderRadius['2xl'],
     borderTopRightRadius: BorderRadius['2xl'],
     padding: Spacing.xl,
     borderWidth: 1,
-    borderColor: Colors.borderLight,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -531,7 +588,6 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   modalTitle: {
-    color: Colors.crispWhite,
     fontSize: Typography.lg,
     fontWeight: '700',
   },
@@ -547,40 +603,34 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 10,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.cardBgLight,
     alignItems: 'center',
   },
   typeButtonDebitActive: {
-    backgroundColor: Colors.debitRed,
+    backgroundColor: '#FF6B6B',
   },
   typeButtonCreditActive: {
-    backgroundColor: Colors.emeraldGreen,
+    backgroundColor: '#00B894',
   },
   typeText: {
-    color: Colors.slateSubtle,
     fontSize: Typography.sm,
     fontWeight: '600',
   },
   typeTextActive: {
-    color: Colors.crispWhite,
+    color: '#FFFFFF',
     fontWeight: '700',
   },
   inputLabel: {
-    color: Colors.slateLight,
     fontSize: Typography.xs,
     fontWeight: '600',
     marginBottom: 6,
     marginTop: 6,
   },
   modalInput: {
-    backgroundColor: Colors.darkBg,
     borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
-    color: Colors.crispWhite,
     fontSize: Typography.md,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
     marginBottom: Spacing.xs,
   },
   accountChoiceRow: {
@@ -592,22 +642,12 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.darkBg,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
     alignItems: 'center',
   },
-  accountChoiceChipActive: {
-    borderColor: Colors.emeraldGreen,
-    backgroundColor: Colors.cardBgLight,
-  },
   accountChoiceText: {
-    color: Colors.slateSubtle,
     fontSize: 11,
     fontWeight: '600',
-  },
-  accountChoiceTextActive: {
-    color: Colors.emeraldGreen,
   },
   categoryScroll: {
     flexDirection: 'row',
@@ -618,24 +658,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.darkBg,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
-  },
-  categoryChipActive: {
-    backgroundColor: Colors.emeraldGreen,
   },
   categoryChipText: {
-    color: Colors.slateSubtle,
     fontSize: Typography.xs,
     fontWeight: '600',
   },
-  categoryChipTextActive: {
-    color: Colors.primaryNavy,
-    fontWeight: '700',
-  },
   submitBtn: {
-    backgroundColor: Colors.emeraldGreen,
     borderRadius: BorderRadius.xl,
     paddingVertical: 14,
     flexDirection: 'row',
@@ -645,7 +674,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   submitBtnText: {
-    color: Colors.primaryNavy,
+    color: '#FFFFFF',
     fontSize: Typography.md,
     fontWeight: '700',
   },

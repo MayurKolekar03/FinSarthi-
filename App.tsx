@@ -7,10 +7,22 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 import { seedDatabase } from './src/database/seeder';
 import { loadModel } from './src/utils/mlService';
 import { requestSMSPermissions } from './src/utils/smsPermissions';
-import { Colors, Typography, BorderRadius } from './src/utils/theme';
+import { Colors, Typography, BorderRadius, ThemeProvider, useTheme } from './src/utils/theme';
 import { ShieldCheck, Sparkles } from 'lucide-react-native';
-
 import { LanguageProvider } from './src/context/LanguageContext';
+
+function MainApp() {
+  const { isDark } = useTheme();
+
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <NavigationContainer>
+        <RootNavigator />
+      </NavigationContainer>
+    </>
+  );
+}
 
 export default function App() {
   const [isReady, setIsReady] = useState(false);
@@ -44,7 +56,7 @@ export default function App() {
         <StatusBar style="light" />
         <View style={styles.splashCard}>
           <View style={styles.logoBadge}>
-            <Sparkles size={32} color={Colors.emeraldGreen} />
+            <Sparkles size={32} color="#00B894" />
           </View>
           <Text style={styles.brandTitle}>FinSarathi.AI</Text>
           <Text style={styles.brandSubtitle}>
@@ -52,12 +64,12 @@ export default function App() {
           </Text>
 
           <View style={styles.loaderRow}>
-            <ActivityIndicator size="small" color={Colors.emeraldGreen} />
+            <ActivityIndicator size="small" color="#00B894" />
             <Text style={styles.loadingText}>Mounting Zero-Cloud SQLite Ledger...</Text>
           </View>
 
           <View style={styles.guardrailRow}>
-            <ShieldCheck size={14} color={Colors.emeraldGreen} />
+            <ShieldCheck size={14} color="#00B894" />
             <Text style={styles.guardrailText}>RBI Compliant On-Device Storage</Text>
           </View>
         </View>
@@ -67,12 +79,11 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <LanguageProvider>
-        <StatusBar style="light" />
-        <NavigationContainer>
-          <RootNavigator />
-        </NavigationContainer>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <MainApp />
+        </LanguageProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
@@ -80,21 +91,21 @@ export default function App() {
 const styles = StyleSheet.create({
   splashContainer: {
     flex: 1,
-    backgroundColor: Colors.darkBg,
+    backgroundColor: '#0D1B2A',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
   splashCard: {
     alignItems: 'center',
-    backgroundColor: Colors.cardBg,
+    backgroundColor: '#1A2E42',
     paddingVertical: 36,
     paddingHorizontal: 28,
     borderRadius: BorderRadius['2xl'],
     width: '100%',
     maxWidth: 360,
     borderWidth: 1,
-    borderColor: Colors.borderLight,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.4,
@@ -105,21 +116,21 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: Colors.cardBgLight,
+    backgroundColor: '#243B53',
     borderWidth: 2,
-    borderColor: Colors.emeraldGreen,
+    borderColor: '#00B894',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
   },
   brandTitle: {
-    color: Colors.crispWhite,
+    color: '#FFFFFF',
     fontSize: Typography['3xl'],
     fontWeight: '800',
     letterSpacing: 0.5,
   },
   brandSubtitle: {
-    color: Colors.slateLight,
+    color: '#8A9BB0',
     fontSize: Typography.xs,
     fontWeight: '500',
     textAlign: 'center',
@@ -132,7 +143,7 @@ const styles = StyleSheet.create({
     marginTop: 32,
   },
   loadingText: {
-    color: Colors.slateSubtle,
+    color: '#CBD5E1',
     fontSize: Typography.xs,
     fontWeight: '600',
   },
@@ -141,15 +152,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     marginTop: 24,
-    backgroundColor: Colors.emeraldLight,
+    backgroundColor: 'rgba(0, 184, 148, 0.15)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
     borderWidth: 0.8,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
+    borderColor: 'rgba(0, 184, 148, 0.3)',
   },
   guardrailText: {
-    color: Colors.emeraldGreen,
+    color: '#00B894',
     fontSize: 10,
     fontWeight: '700',
   },
