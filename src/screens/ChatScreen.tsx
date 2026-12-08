@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatBubble } from '../components/ChatBubble';
 import { ChatInputBar } from '../components/ChatInputBar';
 import { ChatMessage, SupportedLanguage, TransactionCategory } from '../types';
-import { Colors, Spacing, BorderRadius } from '../utils/theme';
+import { useTheme, Spacing, BorderRadius } from '../utils/theme';
 import { getDB } from '../database/db';
 import { predictCategory, mapModelLabelToCategory } from '../utils/mlService';
 import { parseAndProcessSMS } from '../utils/smsParser';
@@ -35,15 +35,15 @@ import { translateText } from '../utils/translationService';
 import { useVoiceRecognition, VoiceLocale } from '../hooks/useVoiceRecognition';
 import { useLanguage } from '../context/LanguageContext';
 import { TRANSLATIONS } from '../utils/i18n';
-import { Bot, Sparkles, Languages } from 'lucide-react-native';
+import { Bot, Sparkles, Languages, ShieldCheck } from 'lucide-react-native';
 
 const LOCALE_MAP: Record<
   SupportedLanguage,
   { locale: VoiceLocale; code: string; label: string; name: string }
 > = {
-  EN: { locale: 'en-IN', code: 'en', label: 'English', name: 'EN' },
-  HI: { locale: 'hi-IN', code: 'hi', label: 'हिन्दी', name: 'HI' },
-  MR: { locale: 'mr-IN', code: 'mr', label: 'मराठी', name: 'MR' },
+  EN: { locale: 'en-IN', code: 'en', label: 'English', name: 'English' },
+  HI: { locale: 'hi-IN', code: 'hi', label: 'हिन्दी', name: 'हिंदी' },
+  MR: { locale: 'mr-IN', code: 'mr', label: 'मराठी', name: 'मराठी' },
 };
 
 /**
@@ -78,6 +78,7 @@ function isQuestionOrQuery(text: string): boolean {
 
 export const ChatScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
+  const { theme, isDark } = useTheme();
   const scrollViewRef = useRef<ScrollView>(null);
 
   // Global Language Synchronization (EN, HI, MR)
@@ -95,31 +96,20 @@ export const ChatScreen: React.FC = () => {
   } = useVoiceRecognition({
     initialLanguage: LOCALE_MAP[language].locale,
     onTranscriptReceived: (transcribedText) => {
-      // Populates the chat text input box so user can review before sending
       setInputText(transcribedText);
     },
   });
 
-  // Welcome message based on active language
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-
-  useEffect(() => {
-    // Initialize or update welcome greeting when language changes if only 1 message
-    setMessages((prev) => {
-      if (prev.length <= 1) {
-        return [
-          {
-            id: 'msg_welcome',
-            sender: 'assistant',
-            text: t('welcomeMessage'),
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            verifiedBadge: true,
-          },
-        ];
-      }
-      return prev;
-    });
-  }, [language]);
+  // Initial greeting
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      id: 'msg_welcome',
+      sender: 'assistant',
+      text: 'Hello Mayur! 👋 How can I help you today?',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      verifiedBadge: true,
+    },
+  ]);
 
   useEffect(() => {
     // Auto-scroll to bottom on new message or status change
@@ -128,9 +118,6 @@ export const ChatScreen: React.FC = () => {
     }, 100);
   }, [messages, pipelineStatus]);
 
-  /**
-   * Toggle Voice Recognition (Tap-to-Talk)
-   */
   const handleVoiceToggle = () => {
     if (isListening) {
       stopListening();
@@ -139,9 +126,6 @@ export const ChatScreen: React.FC = () => {
     }
   };
 
-  /**
-   * Grand Multilingual Pipeline & Accurate Query Handler
-   */
   const handleSendMessage = async (userText: string) => {
     if (!userText.trim() || pipelineStatus !== null) return;
 
@@ -163,11 +147,27 @@ export const ChatScreen: React.FC = () => {
     const sourceCode = LOCALE_MAP[language].code;
     const isQuestion = isQuestionOrQuery(userText);
 
-    let loggedMerchant: string | undefined;
-    let loggedCategory: TransactionCategory | undefined;
-    let loggedAmount: number | undefined;
+    // Auto-detect regional language from text script if Devanagari is present
+    const hasDevanagari = /[\u0900-\u097F]/.test(userText);
+    let targetLangCode = sourceCode;
 
-    // --- ONLY LOG EXPENSE IF NOT A QUESTION QUERY ---
+    if (hasDevanagari) {
+      const hindiIndicators = /(?:^|\s)(?:की|का|के|है|हूँ|था|थी|थीं|कितना|कितने|खर्च किया|खर्च किए|पैसे|इस|महीने|हुआ)(?:\s|[?!.,]|$)/i;
+      const marathiIndicators = /(?:^|\s)(?:आहे|आहेत|नाही|झाला|झाले|किती|शिल्लक|महिन्यातील|खाते|रुपये|खर्च केले|या|माझा|माझे)(?:\s|[?!.,]|$)/i;
+
+      if (hindiIndicators.test(userText) && !marathiIndicators.test(userText)) {
+        targetLangCode = 'hi';
+      } else if (marathiIndicators.test(userText) && !hindiIndicators.test(userText)) {
+        targetLangCode = 'mr';
+      } else {
+        targetLangCode = (sourceCode === 'mr' || sourceCode === 'hi') ? sourceCode : 'mr';
+      }
+    }
+
+    let loggedMerchant: string | undefined;
+    let loggedAmount: number | undefined;
+    let loggedCategory: TransactionCategory | undefined;
+
     if (!isQuestion) {
       // 1. Check for incoming bank SMS format (e.g. "AD-HDFCBK: ...")
       const smsSenderMatch = userText.match(
@@ -184,31 +184,21 @@ export const ChatScreen: React.FC = () => {
           loggedAmount = parsed.extracted.amount;
         }
       } else {
-        // 2. Check for explicit declarative logging (e.g. "Paid ₹450 at Swiggy", "₹120 चाय के लिए दिए")
-        const explicitCurrencyMatch = userText.match(/(?:rs\.?|inr|₹)\s*(\d+(?:\.\d{1,2})?)/i) ||
-          userText.match(/(\d+(?:\.\d{1,2})?)\s*(?:rs|rupees|रुपये|रूपये)/i);
-
         const lower = userText.toLowerCase();
-        const hasSpendAction =
-          lower.includes('paid') ||
-          lower.includes('spent') ||
-          lower.includes('खर्च किए') ||
-          lower.includes('खर्च केले') ||
-          lower.includes('दिला') ||
-          lower.includes('दिए');
+        const numMatch = userText.match(/(?:rs\.?|inr|₹)\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+        const hasSpendKeyword = /(spent|paid|kharcha|kharch|dile|pay|spend|debit|खर्च)/i.test(lower);
 
-        if (explicitCurrencyMatch && hasSpendAction) {
-          loggedAmount = parseFloat(explicitCurrencyMatch[1]);
-          const merchantMatch = userText.match(/(?:at|to|for|se|par|var|वर)\s+([A-Za-z0-9\s'&.-]{2,25})/i);
-          loggedMerchant = merchantMatch
-            ? merchantMatch[1].trim()
-            : (userText.length > 25 ? userText.substring(0, 25) : userText);
+        if (numMatch && hasSpendKeyword) {
+          loggedAmount = parseFloat(numMatch[1].replace(/,/g, ''));
+          const cleanedTokens = userText
+            .replace(/(?:rs\.?|inr|₹)?\s*\d+(?:,\d+)*(?:\.\d+)?/gi, '')
+            .replace(/(spent|paid|for|at|on|kharcha|kharch|dile|pay|spend|rupees|rs|रु|रुपये|ला|वर)/gi, '')
+            .trim();
 
-          // Edge AI SetFit ONNX classification
+          loggedMerchant = cleanedTokens.length > 1 ? cleanedTokens.slice(0, 30) : 'General Expense';
           const modelLabel = await predictCategory(loggedMerchant);
           loggedCategory = mapModelLabelToCategory(modelLabel);
 
-          // Commit to local SQLite database
           try {
             const db = getDB();
             await db.addTransaction({
@@ -228,25 +218,15 @@ export const ChatScreen: React.FC = () => {
     }
 
     try {
-      // ====================================================================
-      // STRICT 3-STEP PIPELINE: Translate → LLM Reasoning → Translate Back
-      // ====================================================================
-
-      // ── STEP 1: Translate user input to English ──
-      // (If already English, translateText returns text as-is)
       setPipelineStatus(t('translatingToEnglish'));
-      const englishInput = await translateText(userText.trim(), sourceCode, 'en');
+      const englishInput = await translateText(userText.trim(), targetLangCode, 'en');
 
-      // ── STEP 2: Send English query to Groq LLM for financial reasoning ──
       setPipelineStatus(t('analyzingFinances'));
       const englishResponse = await askFinSarathi(englishInput);
 
-      // ── STEP 3: Translate English response back to user's language ──
-      // (If user is in English mode, this is a no-op passthrough)
       setPipelineStatus(t('translatingBack'));
-      let finalReply = await translateText(englishResponse, 'en', sourceCode);
+      let finalReply = await translateText(englishResponse, 'en', targetLangCode);
 
-      // If an explicit expense was recorded, prepend localized confirmation badge
       if (loggedMerchant && loggedAmount) {
         const confirmText = t('loggedConfirmation')
           .replace('{amount}', String(loggedAmount))
@@ -299,33 +279,69 @@ export const ChatScreen: React.FC = () => {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.container, { paddingTop: insets.top }]}
+      style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}
     >
-      {/* Header Bar */}
-      <View style={styles.chatHeader}>
-        <View style={styles.assistantBadge}>
-          <Bot size={20} color={Colors.emeraldGreen} />
-        </View>
-        <View style={styles.headerInfo}>
-          <View style={styles.titleRow}>
-            <Text style={styles.headerTitle}>{t('copilotTitle')}</Text>
-            <View style={styles.onlineDot} />
+      {/* Mockup AI Assistant Header */}
+      <View
+        style={[
+          styles.chatHeader,
+          {
+            backgroundColor: theme.card,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
+        <View style={styles.headerLeft}>
+          {/* Teal Robot Avatar */}
+          <View style={[styles.assistantAvatar, { backgroundColor: theme.primary }]}>
+            <Bot size={22} color="#FFFFFF" />
           </View>
-          <Text style={styles.headerSubtitle}>{t('copilotSubtitle')}</Text>
+
+          <View style={styles.headerTitleWrap}>
+            <View style={styles.nameRow}>
+              <Text style={[styles.headerTitle, { color: theme.text }]}>FinSarathi AI</Text>
+              <View style={styles.onlineBadge}>
+                <View style={styles.onlineDot} />
+                <Text style={styles.onlineText}>Online</Text>
+              </View>
+            </View>
+            <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
+              Multilingual Financial Copilot
+            </Text>
+          </View>
         </View>
 
-        {/* Multilingual Synchronized Language Switcher */}
-        <View style={styles.langSelectorRow}>
+        {/* Language selector chips */}
+        <View
+          style={[
+            styles.langSelectorRow,
+            {
+              backgroundColor: isDark ? theme.cardLight : '#F1F5F9',
+              borderColor: theme.border,
+            },
+          ]}
+        >
           {(['EN', 'HI', 'MR'] as SupportedLanguage[]).map((lang) => {
             const isSelected = language === lang;
             return (
               <TouchableOpacity
                 key={lang}
-                style={[styles.langChip, isSelected && styles.langChipActive]}
+                style={[
+                  styles.langChip,
+                  isSelected && { backgroundColor: theme.primary },
+                ]}
                 onPress={() => setLanguage(lang)}
                 activeOpacity={0.7}
               >
-                <Text style={[styles.langChipText, isSelected && styles.langChipTextActive]}>
+                <Text
+                  style={[
+                    styles.langChipText,
+                    {
+                      color: isSelected ? '#FFFFFF' : theme.textSecondary,
+                      fontWeight: isSelected ? '700' : '500',
+                    },
+                  ]}
+                >
                   {LOCALE_MAP[lang].name}
                 </Text>
               </TouchableOpacity>
@@ -345,9 +361,17 @@ export const ChatScreen: React.FC = () => {
         showsVerticalScrollIndicator={false}
       >
         {/* Multilingual Mode Banner */}
-        <View style={styles.securityBanner}>
-          <Languages size={14} color={Colors.emeraldGreen} />
-          <Text style={styles.securityBannerText}>
+        <View
+          style={[
+            styles.securityBanner,
+            {
+              backgroundColor: isDark ? 'rgba(0, 184, 148, 0.1)' : '#E6F8F3',
+              borderColor: 'rgba(0, 184, 148, 0.25)',
+            },
+          ]}
+        >
+          <Languages size={14} color={theme.primary} />
+          <Text style={[styles.securityBannerText, { color: theme.textSecondary }]}>
             {t('groundTruthActive')}
           </Text>
         </View>
@@ -358,17 +382,57 @@ export const ChatScreen: React.FC = () => {
 
         {/* Real-time Step Pipeline Loading State Card */}
         {pipelineStatus && (
-          <View style={styles.pipelineLoadingCard}>
-            <ActivityIndicator size="small" color={Colors.emeraldGreen} />
+          <View
+            style={[
+              styles.pipelineLoadingCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: 'rgba(0, 184, 148, 0.3)',
+              },
+            ]}
+          >
+            <ActivityIndicator size="small" color={theme.primary} />
             <View style={styles.pipelineTextWrap}>
-              <Text style={styles.pipelineStatusTitle}>{pipelineStatus}</Text>
-              <Text style={styles.pipelineStatusSub}>
+              <Text style={[styles.pipelineStatusTitle, { color: theme.primary }]}>{pipelineStatus}</Text>
+              <Text style={[styles.pipelineStatusSub, { color: theme.textSecondary }]}>
                 {t('privacyGuard')}
               </Text>
             </View>
           </View>
         )}
       </ScrollView>
+
+      {/* Bottom Language Selector Strip for quick switching */}
+      <View style={[styles.bottomLangBar, { backgroundColor: theme.card, borderTopColor: theme.border }]}>
+        <Text style={[styles.bottomLangLabel, { color: theme.textSecondary }]}>Language:</Text>
+        <View style={styles.bottomChips}>
+          {(['EN', 'HI', 'MR'] as SupportedLanguage[]).map((lang) => {
+            const isSelected = language === lang;
+            return (
+              <TouchableOpacity
+                key={`bot-${lang}`}
+                onPress={() => setLanguage(lang)}
+                style={[
+                  styles.bottomLangChip,
+                  isSelected && { backgroundColor: theme.primary },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.bottomLangChipText,
+                    {
+                      color: isSelected ? '#FFFFFF' : theme.textSecondary,
+                      fontWeight: isSelected ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {LOCALE_MAP[lang].name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
 
       {/* Input Bar with Localized Suggestions & Voice Transcription */}
       <ChatInputBar
@@ -388,32 +452,32 @@ export const ChatScreen: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.darkBg,
   },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    backgroundColor: Colors.cardBg,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.borderDark,
-    gap: 10,
   },
-  assistantBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: BorderRadius.md,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+  headerLeft: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
-  },
-  headerInfo: {
+    gap: 10,
     flex: 1,
   },
-  titleRow: {
+  assistantAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitleWrap: {
+    flex: 1,
+  },
+  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -421,26 +485,36 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: Colors.crispWhite,
+  },
+  onlineBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(0, 184, 148, 0.15)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
   },
   onlineDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Colors.emeraldGreen,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00B894',
+  },
+  onlineText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#00B894',
   },
   headerSubtitle: {
-    fontSize: 12,
-    color: Colors.slateGray,
+    fontSize: 11,
     marginTop: 1,
   },
   langSelectorRow: {
     flexDirection: 'row',
-    backgroundColor: Colors.darkBg,
     borderRadius: BorderRadius.full,
     padding: 3,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
     gap: 2,
   },
   langChip: {
@@ -448,17 +522,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
   },
-  langChipActive: {
-    backgroundColor: Colors.emeraldGreen,
-  },
   langChipText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: Colors.slateGray,
-  },
-  langChipTextActive: {
-    color: Colors.crispWhite,
-    fontWeight: '700',
   },
   messagesList: {
     flex: 1,
@@ -470,30 +535,25 @@ const styles = StyleSheet.create({
   securityBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.2)',
     marginBottom: Spacing.sm,
     gap: 8,
   },
   securityBannerText: {
     fontSize: 12,
-    color: Colors.slateGray,
     flex: 1,
   },
   pipelineLoadingCard: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    backgroundColor: Colors.cardBg,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 2,
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
     marginTop: Spacing.xs,
     gap: 12,
   },
@@ -503,11 +563,33 @@ const styles = StyleSheet.create({
   pipelineStatusTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: Colors.emeraldGreen,
   },
   pipelineStatusSub: {
     fontSize: 10,
-    color: Colors.slateGray,
     marginTop: 1,
+  },
+  bottomLangBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    gap: 8,
+  },
+  bottomLangLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  bottomChips: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  bottomLangChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+  },
+  bottomLangChipText: {
+    fontSize: 12,
   },
 });

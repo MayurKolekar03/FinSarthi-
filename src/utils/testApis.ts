@@ -4,9 +4,31 @@
  * Run: npx tsx src/utils/testApis.ts
  */
 
+import fs from 'fs';
+import path from 'path';
 import { translateText } from './translationService';
 
-const GROQ_API_KEY = process.env.EXPO_PUBLIC_GROQ_API_KEY || '';
+// Read .env if present
+try {
+  const envPath = path.resolve(__dirname, '../../.env');
+  if (fs.existsSync(envPath)) {
+    const lines = fs.readFileSync(envPath, 'utf-8').split('\n');
+    for (const line of lines) {
+      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
+      if (match) {
+        const key = match[1];
+        const val = (match[2] || '').trim().replace(/^['"]|['"]$/g, '');
+        if (!process.env[key]) process.env[key] = val;
+      }
+    }
+  }
+} catch {
+  // Ignore
+}
+
+const GROQ_API_KEY =
+  process.env.EXPO_PUBLIC_GROQ_API_KEY ||
+  '';
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 
 // ============================================================

@@ -19,17 +19,18 @@
 // ==========================================================================
 
 /**
- * Primary translation endpoint.
- * Set EXPO_PUBLIC_BHASHINI_URL in .env to override with your Bhashini/MahaNLP URL.
- * Default points to Bhashini gov API — swap to LibreTranslate if needed.
+ * Local Indic Neural Machine Translation endpoint (FastAPI / Indic MT).
+ * Runs on http://localhost:8000/translate or custom URL via .env.
+ */
+export const LOCAL_INDICTRANS_URL =
+  process.env.EXPO_PUBLIC_INDICTRANS_URL || 'http://localhost:8000/translate';
+
+/**
+ * Optional external translation endpoint (e.g. Bhashini or custom remote).
  */
 export const TRANSLATION_API_URL =
   process.env.EXPO_PUBLIC_BHASHINI_URL || 'https://api.bhashini.gov.in/v1/translate';
 
-/**
- * API key/token for the translation service.
- * Set EXPO_PUBLIC_BHASHINI_API_KEY in .env.
- */
 const TRANSLATION_API_KEY = process.env.EXPO_PUBLIC_BHASHINI_API_KEY || '';
 
 // ==========================================================================
@@ -77,11 +78,75 @@ export async function translateText(
     return text.trim();
   }
 
-  // 1. Try Primary Translation API (e.g. Bhashini / MahaNLP) if configured
+  // 1. Try Local Indic Neural Translation Server (FastAPI / Indic MT)
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+    const localResponse = await fetch(LOCAL_INDICTRANS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        text: text.trim(),
+        source_lang: source,
+        target_lang: target,
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+
+    if (localResponse.ok) {
+      const data = await localResponse.json();
+      const localTranslated = data?.translated_text || data?.translatedText;
+      if (localTranslated && typeof localTranslated === 'string' && localTranslated.trim().length > 0) {
+        // If translating to Marathi or Hindi, ensure the response contains Indic characters
+        // and is not an unintended English passthrough
+        const isIndicTarget = target === 'mr' || target === 'hi';
+        const hasDevanagari = /[\u0900-\u097F]/.test(localTranslated);
+        if (!isIndicTarget || hasDevanagari) {
+          return localTranslated.trim();
+        }
+      }
+    }
+  } catch {
+    // Local server not running or timed out — continue to neural bridge
+  }
+
+  // 2. High-Accuracy Neural Translation REST Bridge (Direct Neural MT)
+  try {
+    const neuralUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${source}&tl=${target}&dt=t&q=${encodeURIComponent(text.trim())}`;
+    const neuralController = new AbortController();
+    const neuralTimeout = setTimeout(() => neuralController.abort(), 6000);
+    const neuralRes = await fetch(neuralUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: neuralController.signal,
+    });
+    clearTimeout(neuralTimeout);
+
+    if (neuralRes.ok) {
+      const data = await neuralRes.json();
+      if (Array.isArray(data?.[0])) {
+        const combined = data[0]
+          .map((part: any) => (Array.isArray(part) && typeof part[0] === 'string' ? part[0] : ''))
+          .join('');
+        if (combined && combined.trim().length > 0) {
+          return combined.trim();
+        }
+      }
+    }
+  } catch (neuralErr) {
+    console.warn('[TranslationService] Neural REST bridge error, trying secondary:', neuralErr);
+  }
+
+  // 3. Try External Translation API (e.g. Bhashini) if configured
   if (TRANSLATION_API_KEY && TRANSLATION_API_KEY.trim().length > 0) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
 
       const response = await fetch(TRANSLATION_API_URL, {
         method: 'POST',
@@ -120,15 +185,15 @@ export async function translateText(
         }
       }
     } catch (primaryErr) {
-      console.warn('[TranslationService] Primary Bhashini API error, falling back to REST bridge:', primaryErr);
+      console.warn('[TranslationService] External API error:', primaryErr);
     }
   }
 
-  // 2. Dedicated REST Translation Fallback (Standard public translation REST API)
+  // 4. Fallback: MyMemory REST bridge
   try {
     const fallbackUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.trim())}&langpair=${source}|${target}`;
     const fbController = new AbortController();
-    const fbTimeout = setTimeout(() => fbController.abort(), 6000);
+    const fbTimeout = setTimeout(() => fbController.abort(), 5000);
     const fbRes = await fetch(fallbackUrl, { signal: fbController.signal });
     clearTimeout(fbTimeout);
 
@@ -140,9 +205,9 @@ export async function translateText(
       }
     }
   } catch (fallbackErr) {
-    console.warn('[TranslationService] REST fallback error:', fallbackErr);
+    console.warn('[TranslationService] MyMemory fallback error:', fallbackErr);
   }
 
-  // 3. Final Fallback: Gracefully return original text (never crashes)
+  // 5. Final Fallback: Gracefully return original text (never crashes)
   return text.trim();
 }

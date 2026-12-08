@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useTheme, Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { formatINR } from '../utils/currency';
 import { PieChart, Utensils, Zap, Car, ShoppingBag, ShoppingCart, HeartPulse, Film } from 'lucide-react-native';
 
@@ -10,6 +10,8 @@ interface SpendingChartProps {
 }
 
 export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }) => {
+  const { theme, isDark } = useTheme();
+
   // Aggregate data and sort by amount
   const categories = Object.entries(categoryExpenses)
     .filter(([_, amount]) => amount > 0)
@@ -20,9 +22,9 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
   // Default fallback if no expenses
   if (totalSpent === 0) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.title}>Spending Visualizer</Text>
-        <Text style={styles.emptyText}>No debit transactions recorded yet.</Text>
+      <View style={[styles.container, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <Text style={[styles.title, { color: theme.text }]}>Spending Visualizer</Text>
+        <Text style={[styles.emptyText, { color: theme.textSecondary }]}>No debit transactions recorded yet.</Text>
       </View>
     );
   }
@@ -34,7 +36,7 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
   let accumulatedAngle = 0;
 
   const getCategoryColor = (catName: string) => {
-    return Colors.categories[catName] || Colors.slateGray;
+    return Colors.categories[catName] || theme.textSecondary;
   };
 
   const getCategoryIcon = (category: string) => {
@@ -54,19 +56,27 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
       case 'Entertainment':
         return <Film size={14} color={Colors.categories['Entertainment']} />;
       default:
-        return <PieChart size={14} color={Colors.slateLight} />;
+        return <PieChart size={14} color={theme.textSecondary} />;
     }
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.card, borderColor: theme.border }]}>
       <View style={styles.headerRow}>
         <View style={styles.titleGroup}>
-          <Text style={styles.title}>Spending Visualizer</Text>
-          <Text style={styles.subtitle}>September Outflow</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Spending Visualizer</Text>
+          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>September Outflow</Text>
         </View>
-        <View style={styles.monthBadge}>
-          <Text style={styles.monthBadgeText}>This Month</Text>
+        <View
+          style={[
+            styles.monthBadge,
+            {
+              backgroundColor: isDark ? theme.cardLight : '#F1F5F9',
+              borderColor: theme.border,
+            },
+          ]}
+        >
+          <Text style={[styles.monthBadgeText, { color: theme.textSecondary }]}>This Month</Text>
         </View>
       </View>
 
@@ -80,7 +90,7 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
                 cx="80"
                 cy="80"
                 r={radius}
-                stroke={Colors.cardBgLight}
+                stroke={isDark ? theme.cardLight : '#E2E8F0'}
                 strokeWidth={strokeWidth}
                 fill="none"
               />
@@ -113,8 +123,8 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
 
           {/* Center Text inside Donut */}
           <View style={styles.donutCenter}>
-            <Text style={styles.donutCenterLabel}>Debits</Text>
-            <Text style={styles.donutCenterValue}>{formatINR(totalSpent)}</Text>
+            <Text style={[styles.donutCenterLabel, { color: theme.textSecondary }]}>Debits</Text>
+            <Text style={[styles.donutCenterValue, { color: theme.text }]}>{formatINR(totalSpent)}</Text>
           </View>
         </View>
 
@@ -129,15 +139,15 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
                     <View style={styles.iconCircle}>
                       {getCategoryIcon(category)}
                     </View>
-                    <Text style={styles.categoryName} numberOfLines={1}>
+                    <Text style={[styles.categoryName, { color: theme.text }]} numberOfLines={1}>
                       {category}
                     </Text>
                   </View>
-                  <Text style={styles.categoryAmount}>{formatINR(amount)}</Text>
+                  <Text style={[styles.categoryAmount, { color: theme.textSecondary }]}>{formatINR(amount)}</Text>
                 </View>
 
                 {/* Progress bar */}
-                <View style={styles.progressBarTrack}>
+                <View style={[styles.progressBarTrack, { backgroundColor: isDark ? theme.cardLight : '#E2E8F0' }]}>
                   <View
                     style={[
                       styles.progressBarFill,
@@ -159,13 +169,15 @@ export const SpendingChart: React.FC<SpendingChartProps> = ({ categoryExpenses }
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: Colors.cardBg,
     borderRadius: BorderRadius['2xl'],
     padding: Spacing.xl,
     marginHorizontal: Spacing.lg,
     marginTop: Spacing.lg,
     borderWidth: 1,
-    borderColor: Colors.borderLight,
+  },
+  emptyText: {
+    marginTop: 8,
+    fontSize: Typography.sm,
   },
   headerRow: {
     flexDirection: 'row',
@@ -175,25 +187,20 @@ const styles = StyleSheet.create({
   },
   titleGroup: {},
   title: {
-    color: Colors.crispWhite,
     fontSize: Typography.lg,
     fontWeight: '700',
   },
   subtitle: {
-    color: Colors.slateGray,
     fontSize: Typography.xs,
     marginTop: 2,
   },
   monthBadge: {
-    backgroundColor: Colors.cardBgLight,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
   },
   monthBadgeText: {
-    color: Colors.slateSubtle,
     fontSize: Typography.xs,
     fontWeight: '600',
   },
@@ -216,13 +223,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   donutCenterLabel: {
-    color: Colors.slateLight,
     fontSize: 10,
     fontWeight: '600',
     textTransform: 'uppercase',
   },
   donutCenterValue: {
-    color: Colors.crispWhite,
     fontSize: Typography.xs,
     fontWeight: '800',
     marginTop: 2,
@@ -248,34 +253,25 @@ const styles = StyleSheet.create({
   },
   iconCircle: {
     width: 20,
-    height: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   categoryName: {
-    color: Colors.slateSubtle,
     fontSize: Typography.xs,
     fontWeight: '600',
-    flexShrink: 1,
+    flex: 1,
   },
   categoryAmount: {
-    color: Colors.crispWhite,
     fontSize: Typography.xs,
     fontWeight: '700',
   },
   progressBarTrack: {
-    height: 4,
-    backgroundColor: Colors.cardBgLight,
-    borderRadius: 2,
+    height: 6,
+    borderRadius: 3,
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    borderRadius: 2,
-  },
-  emptyText: {
-    color: Colors.slateGray,
-    fontSize: Typography.sm,
-    marginTop: Spacing.sm,
+    borderRadius: 3,
   },
 });

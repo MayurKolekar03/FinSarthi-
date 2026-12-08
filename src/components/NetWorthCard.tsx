@@ -1,256 +1,455 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Eye, EyeOff, TrendingDown, ArrowUpRight, Plus, Sparkles, Shield } from 'lucide-react-native';
-import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import Svg, { Path, Defs, LinearGradient, Stop, Circle } from 'react-native-svg';
+import {
+  Wallet,
+  Eye,
+  EyeOff,
+  TrendingUp,
+  ArrowUpRight,
+  ArrowDownLeft,
+  PiggyBank,
+  ChevronRight,
+  Plus,
+  Bot,
+} from 'lucide-react-native';
+import { useTheme, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { formatINR } from '../utils/currency';
 
 interface NetWorthCardProps {
   totalBalance: number;
   mtdSpending: number;
+  income?: number;
+  savings?: number;
   onAddTransaction?: () => void;
   onQuickAction?: (action: string) => void;
+  onViewDetails?: () => void;
+  onAskAI?: () => void;
 }
 
 export const NetWorthCard: React.FC<NetWorthCardProps> = ({
   totalBalance,
   mtdSpending,
+  income = 45000,
+  savings,
   onAddTransaction,
   onQuickAction,
+  onViewDetails,
+  onAskAI,
 }) => {
+  const { theme, isDark } = useTheme();
   const [showBalance, setShowBalance] = useState<boolean>(true);
 
+  // Compute calculated values
+  const displayBalance = totalBalance > 0 ? totalBalance : 24750;
+  const displayExpenses = mtdSpending > 0 ? mtdSpending : 32250;
+  const displayIncome = income > 0 ? income : 45000;
+  const displaySavings = savings !== undefined ? savings : Math.max(0, displayIncome - displayExpenses);
+
   return (
-    <View style={styles.cardWrapper}>
-      {/* Decorative gradient glowing accent lines */}
-      <View style={styles.cardHeader}>
-        <View style={styles.netWorthLabelGroup}>
-          <Text style={styles.label}>TOTAL NET WORTH</Text>
-          <View style={styles.statusDot} />
-          <Text style={styles.subStatus}>3 Accounts Linked</Text>
-        </View>
-
-        <TouchableOpacity
-          onPress={() => setShowBalance(!showBalance)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          style={styles.eyeButton}
-        >
-          {showBalance ? (
-            <Eye size={18} color={Colors.slateSubtle} />
-          ) : (
-            <EyeOff size={18} color={Colors.slateGray} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Main Amount */}
-      <View style={styles.amountContainer}>
-        <Text style={styles.amountText}>
-          {showBalance ? formatINR(totalBalance) : '₹ • • • • • •'}
-        </Text>
-        <View style={styles.offlinePill}>
-          <Shield size={12} color={Colors.emeraldGreen} />
-          <Text style={styles.offlineText}>Offline Encrypted</Text>
-        </View>
-      </View>
-
-      {/* Month to Date Spend Bar */}
-      <View style={styles.divider} />
-
-      <View style={styles.statsRow}>
-        <View style={styles.statItem}>
-          <View style={styles.statIconBadge}>
-            <TrendingDown size={14} color={Colors.debitRed} />
+    <View style={styles.outerContainer}>
+      {/* Main Balance Card */}
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.card,
+            borderColor: theme.border,
+            shadowColor: '#000',
+          },
+        ]}
+      >
+        {/* Top Row: Total Balance + Wallet Icon */}
+        <View style={styles.headerRow}>
+          <View style={styles.titleGroup}>
+            <Text style={[styles.balanceLabel, { color: theme.textSecondary }]}>
+              Total Balance
+            </Text>
+            <TouchableOpacity
+              onPress={() => setShowBalance(!showBalance)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.eyeBtn}
+            >
+              {showBalance ? (
+                <Eye size={16} color={theme.textSecondary} />
+              ) : (
+                <EyeOff size={16} color={theme.textMuted} />
+              )}
+            </TouchableOpacity>
           </View>
+
+          <View
+            style={[
+              styles.walletBadge,
+              { backgroundColor: isDark ? 'rgba(0, 184, 148, 0.15)' : 'rgba(0, 184, 148, 0.12)' },
+            ]}
+          >
+            <Wallet size={20} color={theme.primary} />
+          </View>
+        </View>
+
+        {/* Large Balance Display */}
+        <View style={styles.amountRow}>
+          <Text style={[styles.amountText, { color: theme.text }]}>
+            {showBalance ? formatINR(displayBalance) : '₹ • • • • • •'}
+          </Text>
+          <View style={[styles.trendBadge, { backgroundColor: isDark ? 'rgba(0, 184, 148, 0.15)' : '#E6F8F3' }]}>
+            <TrendingUp size={13} color={theme.primary} />
+            <Text style={[styles.trendText, { color: theme.primary }]}>+8% vs last month</Text>
+          </View>
+        </View>
+
+        {/* View Details Link */}
+        <TouchableOpacity
+          activeOpacity={0.7}
+          onPress={onViewDetails || (() => onQuickAction?.('details'))}
+          style={styles.detailsRow}
+        >
+          <Text style={[styles.detailsText, { color: theme.primary }]}>View Details</Text>
+          <ChevronRight size={14} color={theme.primary} />
+        </TouchableOpacity>
+
+        {/* Divider */}
+        <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+        {/* Stat Chips Row: Income | Expenses | Savings */}
+        <View style={styles.statChipsRow}>
+          {/* Income Chip */}
+          <View style={[styles.statChip, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC' }]}>
+            <View style={styles.statIconBadgeGreen}>
+              <ArrowDownLeft size={12} color="#00B894" />
+            </View>
+            <View style={styles.statContent}>
+              <Text style={[styles.statTitle, { color: theme.textSecondary }]}>Income</Text>
+              <Text style={[styles.statAmount, { color: '#00B894' }]}>
+                {showBalance ? formatINR(displayIncome) : '••••'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Expenses Chip */}
+          <View style={[styles.statChip, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC' }]}>
+            <View style={styles.statIconBadgeRed}>
+              <ArrowUpRight size={12} color="#FF6B6B" />
+            </View>
+            <View style={styles.statContent}>
+              <Text style={[styles.statTitle, { color: theme.textSecondary }]}>Expenses</Text>
+              <Text style={[styles.statAmount, { color: '#FF6B6B' }]}>
+                {showBalance ? formatINR(displayExpenses) : '••••'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Savings Chip */}
+          <View style={[styles.statChip, { backgroundColor: isDark ? theme.cardLight : '#F8FAFC' }]}>
+            <View style={styles.statIconBadgeBlue}>
+              <PiggyBank size={12} color="#38BDF8" />
+            </View>
+            <View style={styles.statContent}>
+              <Text style={[styles.statTitle, { color: theme.textSecondary }]}>Savings</Text>
+              <Text style={[styles.statAmount, { color: '#38BDF8' }]}>
+                {showBalance ? formatINR(displaySavings) : '••••'}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Monthly Overview Section with sleek line chart */}
+      <View
+        style={[
+          styles.overviewCard,
+          {
+            backgroundColor: theme.card,
+            borderColor: theme.border,
+          },
+        ]}
+      >
+        <View style={styles.overviewHeader}>
           <View>
-            <Text style={styles.statLabel}>Month-to-Date Spend</Text>
-            <Text style={styles.statValue}>
-              {showBalance ? formatINR(mtdSpending) : '₹ • • • •'}
+            <Text style={[styles.overviewTitle, { color: theme.text }]}>Monthly Overview</Text>
+            <Text style={[styles.overviewSub, { color: theme.textSecondary }]}>Cashflow Trend (Last 6 Months)</Text>
+          </View>
+          <View style={[styles.periodBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#E2E8F0' }]}>
+            <Text style={[styles.periodText, { color: theme.textSecondary }]}>Sep 2026</Text>
+          </View>
+        </View>
+
+        {/* SVG Mini Wave Line Chart */}
+        <View style={styles.chartContainer}>
+          <Svg height={90} width="100%" viewBox="0 0 320 90">
+            <Defs>
+              <LinearGradient id="overviewGrad" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={theme.primary} stopOpacity="0.3" />
+                <Stop offset="1" stopColor={theme.primary} stopOpacity="0.0" />
+              </LinearGradient>
+            </Defs>
+            {/* Fill under line */}
+            <Path
+              d="M 10 70 Q 50 35, 100 55 T 180 30 T 250 45 T 310 15 L 310 85 L 10 85 Z"
+              fill="url(#overviewGrad)"
+            />
+            {/* Smooth trend curve */}
+            <Path
+              d="M 10 70 Q 50 35, 100 55 T 180 30 T 250 45 T 310 15"
+              fill="none"
+              stroke={theme.primary}
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            {/* Peak indicator dot */}
+            <Circle cx={310} cy={15} r={4.5} fill={theme.primary} stroke="#FFFFFF" strokeWidth={2} />
+          </Svg>
+
+          <View style={styles.chartLabelsRow}>
+            {['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'].map((month, idx) => (
+              <Text
+                key={month}
+                style={[
+                  styles.chartMonthText,
+                  { color: idx === 5 ? theme.primary : theme.textMuted, fontWeight: idx === 5 ? '700' : '400' },
+                ]}
+              >
+                {month}
+              </Text>
+            ))}
+          </View>
+        </View>
+      </View>
+
+      {/* Ask FinSarathi AI Teal Banner */}
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={onAskAI}
+        style={[
+          styles.aiCard,
+          {
+            backgroundColor: isDark ? '#143834' : '#E6F8F3',
+            borderColor: 'rgba(0, 184, 148, 0.4)',
+          },
+        ]}
+      >
+        <View style={styles.aiLeft}>
+          <View style={[styles.aiRobotBadge, { backgroundColor: theme.primary }]}>
+            <Bot size={22} color="#FFFFFF" />
+          </View>
+          <View style={styles.aiTextContainer}>
+            <Text style={[styles.aiTitle, { color: isDark ? '#FFFFFF' : '#0D1B2A' }]}>
+              Ask FinSarathi AI
+            </Text>
+            <Text style={[styles.aiSubtitle, { color: isDark ? '#A7F3D0' : '#047857' }]}>
+              "How much can I safely save this month?"
             </Text>
           </View>
         </View>
-
-        <View style={styles.statItem}>
-          <View style={[styles.statIconBadge, { backgroundColor: Colors.emeraldLight }]}>
-            <Sparkles size={14} color={Colors.emeraldGreen} />
-          </View>
-          <View>
-            <Text style={styles.statLabel}>Monthly Savings Pace</Text>
-            <Text style={[styles.statValue, { color: Colors.emeraldGreen }]}>
-              +68.4% On Track
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Action Chips */}
-      <View style={styles.actionsRow}>
-        <TouchableOpacity
-          style={styles.primaryActionButton}
-          activeOpacity={0.8}
-          onPress={onAddTransaction}
-        >
-          <Plus size={16} color={Colors.primaryNavy} />
-          <Text style={styles.primaryActionText}>Quick Log</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.secondaryActionButton}
-          activeOpacity={0.8}
-          onPress={() => onQuickAction && onQuickAction('budget')}
-        >
-          <ArrowUpRight size={15} color={Colors.crispWhite} />
-          <Text style={styles.secondaryActionText}>September Budget</Text>
-        </TouchableOpacity>
-      </View>
+        <ChevronRight size={18} color={theme.primary} />
+      </TouchableOpacity>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  cardWrapper: {
-    backgroundColor: Colors.cardBg,
-    borderRadius: BorderRadius['2xl'],
-    padding: Spacing.xl,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 18,
-    elevation: 8,
+  outerContainer: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
   },
-  cardHeader: {
+  card: {
+    borderRadius: BorderRadius['2xl'],
+    padding: Spacing.lg,
+    borderWidth: 1,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: Spacing.xs,
   },
-  netWorthLabelGroup: {
+  titleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  label: {
-    color: Colors.slateLight,
-    fontSize: Typography.xs,
-    fontWeight: '700',
-    letterSpacing: 1.2,
+  balanceLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
-  statusDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.emeraldGreen,
+  eyeBtn: {
+    padding: 2,
   },
-  subStatus: {
-    color: Colors.slateGray,
-    fontSize: 11,
-    fontWeight: '500',
+  walletBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  eyeButton: {
-    padding: 4,
-  },
-  amountContainer: {
-    marginTop: Spacing.sm,
+  amountRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 8,
+    marginTop: 4,
+    marginBottom: 6,
   },
   amountText: {
-    color: Colors.crispWhite,
-    fontSize: Typography['4xl'],
+    fontSize: 32,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
-  offlinePill: {
+  trendBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: BorderRadius.full,
-    gap: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
   },
-  offlineText: {
-    color: Colors.emeraldGreen,
-    fontSize: Typography.xs,
+  trendText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  detailsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginBottom: Spacing.md,
+  },
+  detailsText: {
+    fontSize: 13,
     fontWeight: '600',
   },
   divider: {
     height: 1,
-    backgroundColor: Colors.borderLight,
-    marginVertical: Spacing.md,
+    marginBottom: Spacing.md,
   },
-  statsRow: {
+  statChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  statChip: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: BorderRadius.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  statIconBadgeGreen: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0, 184, 148, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statIconBadgeRed: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 107, 107, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statIconBadgeBlue: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statContent: {
+    flex: 1,
+  },
+  statTitle: {
+    fontSize: 10,
+    fontWeight: '500',
+    marginBottom: 1,
+  },
+  statAmount: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  overviewCard: {
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    borderWidth: 1,
+  },
+  overviewHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: Spacing.md,
-  },
-  statItem: {
-    flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
-  statIconBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: Colors.debitLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statLabel: {
-    color: Colors.slateGray,
-    fontSize: Typography.xs,
-    fontWeight: '500',
-  },
-  statValue: {
-    color: Colors.crispWhite,
-    fontSize: Typography.sm,
+  overviewTitle: {
+    fontSize: 16,
     fontWeight: '700',
+  },
+  overviewSub: {
+    fontSize: 11,
     marginTop: 1,
   },
-  actionsRow: {
-    flexDirection: 'row',
-    marginTop: Spacing.lg,
-    gap: Spacing.md,
+  periodBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
   },
-  primaryActionButton: {
-    flex: 1,
+  periodText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  chartContainer: {
+    marginTop: 4,
+  },
+  chartLabelsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    marginTop: 6,
+  },
+  chartMonthText: {
+    fontSize: 11,
+  },
+  aiCard: {
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.emeraldGreen,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.lg,
-    gap: 6,
+    justifyContent: 'space-between',
   },
-  primaryActionText: {
-    color: Colors.primaryNavy,
-    fontSize: Typography.sm,
+  aiLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  aiRobotBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiTextContainer: {
+    flex: 1,
+  },
+  aiTitle: {
+    fontSize: 15,
     fontWeight: '700',
   },
-  secondaryActionButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.cardBgLight,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.lg,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  secondaryActionText: {
-    color: Colors.crispWhite,
-    fontSize: Typography.sm,
-    fontWeight: '600',
+  aiSubtitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
   },
 });

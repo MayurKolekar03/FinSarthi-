@@ -1,46 +1,67 @@
 /**
- * FinSarathi.AI FinTech Theme Design System
- * Primary: Navy Blue (#0A192F), Crisp White (#FFFFFF), Emerald Green (#10B981), Slate Gray (#64748B)
+ * FinSarathi FinTech Theme Design System
+ * Primary: Teal (#00B894), Dark Navy (#0D1B2A), Dark Card (#1A2E42)
+ * Light BG: (#F0F4F8), Light Card: (#FFFFFF)
  */
 
+export {
+  ThemeProvider,
+  useTheme,
+  darkTheme,
+  lightTheme,
+  type AppTheme,
+  type ThemeMode,
+  type ThemeContextType,
+} from '../context/ThemeContext';
+
 export const Colors = {
-  // Primary FinTech Palette
-  primaryNavy: '#0A192F',
-  darkBg: '#061121',
-  cardBg: '#0E213D',
-  cardBgLight: '#142B4E',
+  // Brand colors
+  primaryTeal: '#00B894',
+  emeraldGreen: '#00B894',
+  emeraldLight: 'rgba(0, 184, 148, 0.15)',
+
+  // Dark palette
+  darkBg: '#0D1B2A',
+  cardBg: '#1A2E42',
+  cardBgLight: '#243B53',
+  primaryNavy: '#0D1B2A',
+
+  // Light palette
+  lightBg: '#F0F4F8',
+  lightCardBg: '#FFFFFF',
+
+  // Neutrals
   crispWhite: '#FFFFFF',
-  emeraldGreen: '#10B981',
-  emeraldLight: 'rgba(16, 185, 129, 0.12)',
-  slateGray: '#64748B',
+  slateGray: '#8A9BB0',
   slateLight: '#94A3B8',
   slateSubtle: '#CBD5E1',
-  slateBg: '#F1F5F9',
-  borderDark: 'rgba(148, 163, 184, 0.14)',
-  borderLight: 'rgba(255, 255, 255, 0.08)',
+  slateBg: '#F0F4F8',
+  borderDark: 'rgba(255, 255, 255, 0.08)',
+  borderLight: 'rgba(255, 255, 255, 0.12)',
 
-  // FinTech Indicators
-  debitRed: '#F43F5E',
-  debitLight: 'rgba(244, 63, 94, 0.12)',
-  creditGreen: '#10B981',
-  amberWarn: '#F59E0B',
-  amberLight: 'rgba(245, 158, 11, 0.12)',
+  // Indicators
+  debitRed: '#FF6B6B',
+  debitLight: 'rgba(255, 107, 107, 0.15)',
+  creditGreen: '#00B894',
+  amberWarn: '#FFA502',
+  amberLight: 'rgba(255, 165, 2, 0.15)',
   blueAccent: '#38BDF8',
   indigoAccent: '#6366F1',
   purpleAccent: '#A855F7',
+  gold: '#FFD700',
 
   // Category Palette for Spending Donut/Visualizer
   categories: {
-    'Food & Dining': '#F59E0B',
-    'Groceries': '#10B981',
+    'Food & Dining': '#FFA502',
+    'Groceries': '#00B894',
     'Fuel & Travel': '#38BDF8',
     'Utilities & Bills': '#818CF8',
     'Shopping': '#EC4899',
-    'Salary & Income': '#34D399',
-    'Transfer': '#94A3B8',
+    'Salary & Income': '#00B894',
+    'Transfer': '#8A9BB0',
     'Health & Wellness': '#14B8A6',
     'Entertainment': '#A855F7',
-    'Other': '#64748B',
+    'Other': '#627D98',
   } as Record<string, string>,
 };
 

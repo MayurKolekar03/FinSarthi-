@@ -1,0 +1,16 @@
+{
+  "name": "expo-sms-reader",
+  "version": "1.0.0",
+  "description": "Native Android SMS Inbox Reader for FinSarathi App-Open Sync",
+  "main": "index.ts",
+  "types": "index.ts",
+  "scripts": {},
+  "keywords": [
+    "expo",
+    "expo-module",
+    "sms",
+    "android"
+  ],
+  "author": "FinSarathi",
+  "license": "MIT"
+}

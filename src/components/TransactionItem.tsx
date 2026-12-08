@@ -14,7 +14,7 @@ import {
   ArrowDownLeft,
 } from 'lucide-react-native';
 import { Transaction } from '../types';
-import { Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
+import { useTheme, Colors, Spacing, Typography, BorderRadius } from '../utils/theme';
 import { formatINR, formatFriendlyDate } from '../utils/currency';
 import { useLanguage } from '../context/LanguageContext';
 import { getCategoryLabel } from '../utils/i18n';
@@ -28,9 +28,10 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
   transaction,
   onPress,
 }) => {
+  const { theme, isDark } = useTheme();
   const { language } = useLanguage();
   const isDebit = transaction.type === 'debit';
-  const categoryColor = Colors.categories[transaction.category] || Colors.slateGray;
+  const categoryColor = Colors.categories[transaction.category] || theme.textSecondary;
 
   const getCategoryIcon = () => {
     const iconColor = categoryColor;
@@ -52,7 +53,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
       case 'Entertainment':
         return <Film size={size} color={iconColor} />;
       case 'Salary & Income':
-        return <Building2 size={size} color={Colors.emeraldGreen} />;
+        return <Building2 size={size} color="#00B894" />;
       default:
         return <Wallet size={size} color={iconColor} />;
     }
@@ -71,7 +72,13 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={onPress}
-      style={styles.card}
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.card,
+          borderColor: theme.border,
+        },
+      ]}
     >
       <View style={styles.leftSection}>
         {/* Category Icon Badge */}
@@ -81,18 +88,26 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
 
         {/* Merchant & Bank details */}
         <View style={styles.detailsColumn}>
-          <Text style={styles.merchantText} numberOfLines={1}>
+          <Text style={[styles.merchantText, { color: theme.text }]} numberOfLines={1}>
             {transaction.merchant}
           </Text>
 
           <View style={styles.metaRow}>
             {/* Bank Badge */}
-            <View style={styles.bankBadge}>
-              <Text style={styles.bankBadgeText}>{getBankBadge()}</Text>
+            <View
+              style={[
+                styles.bankBadge,
+                {
+                  backgroundColor: isDark ? theme.cardLight : '#F1F5F9',
+                  borderColor: theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.bankBadgeText, { color: theme.textSecondary }]}>{getBankBadge()}</Text>
             </View>
 
             {/* Category tag */}
-            <Text style={styles.categoryTag} numberOfLines={1}>
+            <Text style={[styles.categoryTag, { color: theme.textSecondary }]} numberOfLines={1}>
               • {getCategoryLabel(transaction.category, language)}
             </Text>
           </View>
@@ -103,14 +118,14 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
       <View style={styles.rightSection}>
         <View style={styles.amountRow}>
           {isDebit ? (
-            <ArrowUpRight size={13} color={Colors.debitRed} style={{ marginRight: 2 }} />
+            <ArrowUpRight size={13} color="#FF6B6B" style={{ marginRight: 2 }} />
           ) : (
-            <ArrowDownLeft size={13} color={Colors.creditGreen} style={{ marginRight: 2 }} />
+            <ArrowDownLeft size={13} color="#00B894" style={{ marginRight: 2 }} />
           )}
           <Text
             style={[
               styles.amountText,
-              { color: isDebit ? Colors.debitRed : Colors.creditGreen },
+              { color: isDebit ? '#FF6B6B' : '#00B894' },
             ]}
           >
             {isDebit ? '-' : '+'}
@@ -118,7 +133,7 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
           </Text>
         </View>
 
-        <Text style={styles.timestampText}>
+        <Text style={[styles.timestampText, { color: theme.textSecondary }]}>
           {formatFriendlyDate(transaction.date)}
         </Text>
       </View>
@@ -128,7 +143,6 @@ export const TransactionItem: React.FC<TransactionItemProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.cardBg,
     borderRadius: BorderRadius.xl,
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.lg,
@@ -138,7 +152,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: Colors.borderLight,
   },
   leftSection: {
     flexDirection: 'row',
@@ -158,7 +171,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   merchantText: {
-    color: Colors.crispWhite,
     fontSize: Typography.md,
     fontWeight: '600',
     letterSpacing: 0.2,
@@ -170,20 +182,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   bankBadge: {
-    backgroundColor: Colors.cardBgLight,
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: Colors.borderDark,
   },
   bankBadgeText: {
-    color: Colors.slateLight,
     fontSize: 10,
     fontWeight: '700',
   },
   categoryTag: {
-    color: Colors.slateGray,
     fontSize: Typography.xs,
     fontWeight: '500',
     flexShrink: 1,
@@ -201,7 +209,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
   timestampText: {
-    color: Colors.slateGray,
     fontSize: Typography.xs,
     fontWeight: '500',
     marginTop: 4,
